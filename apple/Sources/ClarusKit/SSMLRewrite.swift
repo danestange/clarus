@@ -46,7 +46,10 @@ public enum SSMLRewrite {
         public let words: [NSRange]
     }
 
-    public static func rewrite(_ original: String, rateScale: Double = 1.0) -> Result {
+    /// `pauseScale` multiplies VoiceOver's own `<break time="...">` pauses (1.0 leaves them as sent:
+    /// its 60 ms and 250 ms gaps between the pieces of an item).
+    public static func rewrite(_ original: String, rateScale: Double = 1.0,
+                               pauseScale: Double = 1.0) -> Result {
         let units = Array(original.utf16)
         let n = units.count
         var out: [UInt16] = []
@@ -73,6 +76,32 @@ public enum SSMLRewrite {
                 if lower.hasPrefix("</prosody") {
                     if let drop = stack.popLast(), drop {
                         // dropped together with its opening tag
+                    } else {
+                        emitUnits(i..<end)
+                    }
+                    i = end
+                    continue
+                }
+
+                if pauseScale != 1.0 && lower.hasPrefix("<break") && isBoundary(after: 6, in: lower) {
+                    let selfClosing = lower.hasSuffix("/>")
+                    let dropLast = selfClosing ? 2 : 1
+                    let innerStart = i + 6
+                    let innerEnd = end - dropLast
+                    let inner = innerEnd > innerStart
+                        ? String(decoding: units[innerStart..<innerEnd], as: UTF16.self) : ""
+                    var scaled = false
+                    var attrs = parseAttributes(inner)
+                    for k in attrs.indices where attrs[k].name.lowercased() == "time" {
+                        if let ms = milliseconds(attrs[k].value) {
+                            attrs[k].value = String(format: "%.1fms", ms * pauseScale)
+                            scaled = true
+                        }
+                    }
+                    if scaled {
+                        emit("<break")
+                        for a in attrs { emit(" \(a.name)=\"\(a.value)\"") }
+                        emit(selfClosing ? "/>" : ">")
                     } else {
                         emitUnits(i..<end)
                     }
@@ -285,4 +314,18 @@ public enum SSMLRewrite {
         v = v.trimmingCharacters(in: .whitespaces)
         return Double(v)
     }
+
+    /// A break time ("60.0ms", "250ms", "0.25s") in milliseconds.
+    static func milliseconds(_ value: String) -> Double? {
+        let t = value.trimmingCharacters(in: .whitespaces).lowercased()
+        if t.hasSuffix("ms") {
+            return Double(t.dropLast(2).trimmingCharacters(in: .whitespaces))
+        }
+        if t.hasSuffix("s") {
+            guard let s = Double(t.dropLast(1).trimmingCharacters(in: .whitespaces)) else { return nil }
+            return s * 1000.0
+        }
+        return nil
+    }
+
 }

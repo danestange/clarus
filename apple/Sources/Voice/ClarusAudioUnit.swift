@@ -126,7 +126,8 @@ public final class ClarusAudioUnit: AVSpeechSynthesisProviderAudioUnit {
 
         // VoiceOver's SSML: rate percentages become Clarus words a minute,
         // dB volumes are dropped, a word mark is put before every word.
-        let rewrite = SSMLRewrite.rewrite(ssml, rateScale: settings.rateScale)
+        let pauseFactor = Double(max(50, min(250, settings.pauseScale))) / 100.0
+        let rewrite = SSMLRewrite.rewrite(ssml, rateScale: settings.rateScale, pauseScale: pauseFactor)
         let (percent, source) = RateMemory.shared.percent(explicit: rewrite.ratePercent,
                                                           voice: voiceIdentifier)
         let rate = SpeechRate.clarusRate(forPercent: percent, scale: settings.rateScale)

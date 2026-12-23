@@ -218,6 +218,21 @@ do {
     expectEqual(ClarusDictionaryStore.entries(for: "de-DE").count, 0, "other language empty")
     expectEqual(ClarusDictionaryStore.load().count, 1, "only the edited language stored")
 
+    // Pause length scales VoiceOver's own break gaps too (60 ms -> 30 ms at 50%).
+    do {
+        let doc = "<speak>button<break time=\"60.0ms\"/>Clarus<break time=\"250ms\"/>selected</speak>"
+        let slow = SSMLRewrite.rewrite(doc, pauseScale: 2.0)
+        check(slow.ssml.contains("120.0ms") && slow.ssml.contains("500.0ms"),
+              "breaks scale up", slow.ssml)
+        let fast = SSMLRewrite.rewrite(doc, pauseScale: 0.5)
+        check(fast.ssml.contains("30.0ms") && fast.ssml.contains("125.0ms"),
+              "breaks scale down", fast.ssml)
+        let same = SSMLRewrite.rewrite(doc)
+        check(same.ssml.contains("60.0ms") && same.ssml.contains("250ms"),
+              "default leaves breaks as sent", same.ssml)
+        check(same.words.count == 3, "break tags are not words", "\(same.words.count)")
+    }
+
     // Trailing silence trimmed for VoiceOver: sentence-end zeros go, speech stays.
     do {
         var pcm = [Float32](repeating: 0.25, count: 1000)
