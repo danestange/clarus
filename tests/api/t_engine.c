@@ -167,6 +167,58 @@ static void events(void)
     clarus_engine_free(e);
 }
 
+/* CLARUS_PARAM_PAUSE_SCALE: 50..250 scales the model's own boundary pauses; explicit pauses and
+   reset are untouched by it. */
+static void pauses(void)
+{
+    static recorder r;
+    clarus_engine *e = rec_engine("en-US", &r);
+    const char *text = "Hello there. How are you today?";
+    const char *annot = "Hello there `p300 how are you today";   /* no punctuation boundary pause */
+    size_t n100, n200, n50, br100, br200;
+    int32_t x = -1;
+
+    CHECK_OK(clarus_engine_get_param(e, CLARUS_PARAM_PAUSE_SCALE, &x));
+    CHECK(x == 100);
+    CHECK_IS(clarus_engine_set_param(e, CLARUS_PARAM_PAUSE_SCALE, 49), CLARUS_ERR_INVALID_ARGUMENT);
+    CHECK_IS(clarus_engine_set_param(e, CLARUS_PARAM_PAUSE_SCALE, 251), CLARUS_ERR_INVALID_ARGUMENT);
+    CHECK_OK(clarus_engine_get_param(e, CLARUS_PARAM_PAUSE_SCALE, &x));
+    CHECK(x == 100);
+    CHECK_OK(clarus_engine_speak(e, annot, CLARUS_NUL_TERMINATED, CLARUS_INPUT_ANNOTATIONS));
+    br100 = r.samples;
+    rec_clear(&r);
+    CHECK_OK(clarus_engine_speak(e, text, CLARUS_NUL_TERMINATED, 0));
+    n100 = r.samples;
+    rec_clear(&r);
+
+    CHECK_OK(clarus_engine_set_param(e, CLARUS_PARAM_PAUSE_SCALE, 200));
+    CHECK_OK(clarus_engine_speak(e, text, CLARUS_NUL_TERMINATED, 0));
+    n200 = r.samples;
+    rec_clear(&r);
+    CHECK(n200 > n100);
+    /* two boundary pauses (a sentence end and the closing question): about 200% of them */
+    CHECK(n200 - n100 > 11025 / 5);
+    CHECK_OK(clarus_engine_speak(e, annot, CLARUS_NUL_TERMINATED, CLARUS_INPUT_ANNOTATIONS));
+    br200 = r.samples;
+    rec_clear(&r);
+    CHECK(br200 == br100);          /* an explicit pause annotation is not scaled */
+
+    CHECK_OK(clarus_engine_set_param(e, CLARUS_PARAM_PAUSE_SCALE, 50));
+    CHECK_OK(clarus_engine_speak(e, text, CLARUS_NUL_TERMINATED, 0));
+    n50 = r.samples;
+    rec_clear(&r);
+    CHECK(n50 < n100);
+
+    /* reset brings it back to 100 */
+    CHECK_OK(clarus_engine_reset(e));
+    CHECK_OK(clarus_engine_get_param(e, CLARUS_PARAM_PAUSE_SCALE, &x));
+    CHECK(x == 100);
+    CHECK_OK(clarus_engine_speak(e, text, CLARUS_NUL_TERMINATED, 0));
+    CHECK(r.samples == n100);
+    rec_clear(&r);
+    clarus_engine_free(e);
+}
+
 static void sample_rates(void)
 {
     static recorder r;
@@ -516,6 +568,7 @@ int main(int argc, char **argv)
     (void)argv;
     parameters();
     events();
+    pauses();
     sample_rates();
     settings();
     marks();

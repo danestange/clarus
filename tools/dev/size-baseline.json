@@ -1,7 +1,7 @@
 {
   "bytes": {
-    "library": 7993352,
-    "stored": 7051886,
+    "library": 7993576,
+    "stored": 7051889,
     "expanded": 5847420,
     "instructions": 2988683,
     "streams": 2892104,
@@ -9,7 +9,7 @@
   },
   "families": {
     "de": 252759,
-    "en": 1272829,
+    "en": 1272832,
     "es": 291522,
     "fi": 681428,
     "fr": 523097,

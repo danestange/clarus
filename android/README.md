@@ -106,6 +106,7 @@ the same voice and rate (checked for English at 100% and 430%, and Japanese).
   engine in use; the producer's handler sees the cancel within its next chunk,
   the worker stops, and the reader loop ends.
 - **Settings screen.** Rate scale (50-250% of Android's rate), clarity (0/1/2),
+  pause length (50-250% of Clarus's own comma, phrase and sentence pauses),
   pitch, inflection, volume, head size, roughness, breathiness (each "the
   voice's own" or 0-100), expand abbreviations, read years, built-in
   dictionary, sample rate, wideband. Stored in SharedPreferences `clarus` in

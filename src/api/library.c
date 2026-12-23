@@ -402,6 +402,7 @@ clarus_status clarus_param_range(clarus_param param, int32_t *min, int32_t *max)
     case CLARUS_PARAM_BUILTIN_DICTIONARY:
     case CLARUS_PARAM_PHONEME_EVENTS:     hi = 1; break;
     case CLARUS_PARAM_CLARITY:            hi = 2; break;
+    case CLARUS_PARAM_PAUSE_SCALE:        lo = 50; hi = 250; break;
     case CLARUS_PARAM_SAMPLE_RATE:        lo = 8000; hi = 48000; break;
     case CLARUS_PARAM_SAMPLE_FORMAT:      hi = CLARUS_FORMAT_F32; break;
     case CLARUS_PARAM_WIDEBAND:           hi = 1; break;

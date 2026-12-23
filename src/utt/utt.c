@@ -75,6 +75,7 @@ int clarus_stretch_new(clarus_arena *a, clarus_stretch **out)
         return clarus_alloc_err(a);
     s->arena = a;
     s->brk_final = CLARUS_NONE;
+    s->pause_scale = 100;
     *out = s;
     return CLARUS_E_OK;
 }

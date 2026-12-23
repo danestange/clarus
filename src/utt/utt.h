@@ -369,6 +369,8 @@ typedef struct clarus_stretch {
     uint16_t brk_final;                 /* [p] the break that closes the stretch                    */
     uint8_t  close;                     /* [p] clarus_close_kind                                       */
     uint8_t  has_closing;               /* [p] 1 if `closing` holds a setting                       */
+    uint16_t pause_scale;               /* [p] percent (50..250) scaling rule-derived boundary
+                                           pause silences; 100 unless the engine driver sets it     */
     clarus_ctl  closing;                   /* [p] the setting that closed the stretch, to be applied
                                            before the next one                                      */
     uint8_t  carry_in;                  /* [d] clarus_carry: what the last syllable spoken before this

@@ -267,6 +267,7 @@ static void fresh_settings(clarus_core *e)
     e->want_phonemes = CLARUS_DEF_WANT_PHONEMES;
     e->out_rate = CLARUS_DEF_RATE_HZ;
     e->wideband = false;
+    e->pause_scale = 100;
     e->out_kind = CLARUS_OUT_SPEECH;
     e->mark_sr = CLARUS_DEF_RATE_HZ;
     e->carry = CLARUS_CARRY_BEFORE;
@@ -495,6 +496,12 @@ static int change_language(clarus_core *e, uint32_t language)
     return 0;
 }
 
+void clarus_eng_set_pause_scale(clarus_core *e, int32_t pct)
+{
+    if (e != NULL)
+        e->pause_scale = pct >= 50 && pct <= 250 ? pct : 100;
+}
+
 int clarus_eng_setting(clarus_core *e, const clarus_ctl *c)
 {
     int rc;
@@ -674,6 +681,7 @@ static int take_up(clarus_core *e, bool complete)
             if (s->has_closing && fatal(rc = clarus_eng_setting(e, &s->closing)))
                 return rc;
         } else if (uo.stretch != NULL) {
+            uo.stretch->pause_scale = (uint16_t)e->pause_scale;
             rc = clarus_eng_speak(e, uo.stretch);
             if (fatal(rc))
                 return rc;

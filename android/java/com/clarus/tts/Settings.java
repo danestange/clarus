@@ -33,6 +33,11 @@ final class Settings {
         return Math.max(0, Math.min(2, p.getInt("clarity", 0)));
     }
 
+    /** Pause length: percent (50..250) of Clarus's own punctuation and phrase pauses. */
+    static int pauseScale(SharedPreferences p) {
+        return Math.max(50, Math.min(250, p.getInt("pauseScale", 100)));
+    }
+
     /** Percent of the system's rate, 50..250, stored as int. */
     static double rateScale(SharedPreferences p) {
         return Math.max(50, Math.min(250, p.getInt("rateScale", 100))) / 100.0;

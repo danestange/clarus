@@ -872,8 +872,14 @@ int clarus_dur_pause(const clarus_langdata *L, clarus_stretch *s, uint32_t seg, 
             if ((rc = ask(L, D_PAUSE_VOICE, vec, &sil)) != 0)
                 return rc;
         } else {
-            /* the nominal length is whole milliseconds: in the timing unit first */
-            sil = no_less_than(scale(&c, b != NULL ? b->ms * c.unit : 0, speed_of(s, g)), c.fl.piece);
+            /* the nominal length is whole milliseconds: in the timing unit first. The pause
+               scale setting is the caller's percent of a rule-derived boundary pause (the
+               language's own comma, phrase and sentence pauses); explicit annotations and
+               voice-change pauses stand at their given lengths. */
+            int32_t ms = b != NULL ? b->ms : 0;
+            if (b != NULL && b->pause == CLARUS_PAUSE_BOUNDARY && s->pause_scale != 100)
+                ms = clarus_dur_scale(ms, s->pause_scale);
+            sil = no_less_than(scale(&c, ms * c.unit, speed_of(s, g)), c.fl.piece);
         }
         g->tail = 0;
         g->dur = g->lead + sil;

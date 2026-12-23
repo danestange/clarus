@@ -28,6 +28,7 @@ public enum ClarusSettings {
         // Speaking
         public var rateScale: Double = 1.0      // multiplies the system's own rate
         public var clarity: Int32 = 0           // 0 natural, 1 crisp consonants, 2 full clarity
+        public var pauseScale: Int32 = 100      // 50..250 % of Clarus's own punctuation and phrase pauses
 
         // The eight voice parameters; -1 means the voice's own value.
         public var pitch: Int32 = -1
@@ -54,6 +55,7 @@ public enum ClarusSettings {
             let def = Values()
             rateScale = try d.decodeIfPresent(Double.self, forKey: .rateScale) ?? def.rateScale
             clarity = try d.decodeIfPresent(Int32.self, forKey: .clarity) ?? def.clarity
+            pauseScale = try d.decodeIfPresent(Int32.self, forKey: .pauseScale) ?? def.pauseScale
             pitch = try d.decodeIfPresent(Int32.self, forKey: .pitch) ?? def.pitch
             inflection = try d.decodeIfPresent(Int32.self, forKey: .inflection) ?? def.inflection
             volume = try d.decodeIfPresent(Int32.self, forKey: .volume) ?? def.volume

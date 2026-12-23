@@ -220,6 +220,7 @@ do {
 
     var s = ClarusSettings.Values()
     s.rateScale = 1.25
+    s.pauseScale = 175
     s.pitch = 42
     s.inflection = 30
     s.volume = 65

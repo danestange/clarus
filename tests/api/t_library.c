@@ -158,6 +158,8 @@ static void ranges(void)
     CHECK(lo == 0 && hi == 3);
     CHECK_OK(clarus_param_range(CLARUS_PARAM_CLARITY, &lo, &hi));
     CHECK(lo == 0 && hi == 2);
+    CHECK_OK(clarus_param_range(CLARUS_PARAM_PAUSE_SCALE, &lo, &hi));
+    CHECK(lo == 50 && hi == 250);
     CHECK_OK(clarus_param_range(CLARUS_PARAM_SAMPLE_RATE, &lo, &hi));
     CHECK(lo == 8000 && hi == 48000);
     CHECK_OK(clarus_param_range(CLARUS_PARAM_SAMPLE_FORMAT, NULL, &hi));

@@ -88,6 +88,7 @@ static int setting_of(clarus_param p)
     case CLARUS_PARAM_SAMPLE_RATE:        return S_RATE;
     case CLARUS_PARAM_WIDEBAND:           return S_WIDEBAND;
     case CLARUS_PARAM_SAMPLE_FORMAT:      break;
+    case CLARUS_PARAM_PAUSE_SCALE:        break;
     }
     return -1;
 }
@@ -124,6 +125,7 @@ static void defaults(clarus_engine *e, const api_lang *l)
     e->v[S_PHONEMES] = CLARUS_DEF_WANT_PHONEMES;
     e->v[S_ROMANISER] = CLARUS_DEF_ROMANISER;
     e->v[S_CLARITY] = CLARUS_DEF_CLARITY;
+    e->pause_scale = 100;
     load_voice(e, &l->voice[0]);
     e->format = CLARUS_FORMAT_S16;
     e->lang = l;
@@ -670,6 +672,7 @@ clarus_status clarus_engine_reset(clarus_engine *engine)
     atomic_store(&engine->cancel_req, 0);
     atomic_store(&engine->cancel_hit, 0);
     defaults(engine, engine->lang);
+    clarus_eng_set_pause_scale(engine->core, engine->pause_scale);
     sent_begin(engine, engine->lang->id);
     engine->open = false;
     engine->annotated = false;
@@ -753,6 +756,11 @@ clarus_status clarus_engine_set_param(clarus_engine *engine, clarus_param param,
             return CLARUS_OK;
         }
     }
+    if (param == CLARUS_PARAM_PAUSE_SCALE) {
+        engine->pause_scale = value;
+        clarus_eng_set_pause_scale(engine->core, value);
+        return CLARUS_OK;
+    }
     s = setting_of(param);
     engine->v[s] = value;
     engine->dirty |= 1u << s;
@@ -767,6 +775,10 @@ clarus_status clarus_engine_get_param(const clarus_engine *engine, clarus_param 
         return CLARUS_ERR_INVALID_ARGUMENT;
     if (param == CLARUS_PARAM_SAMPLE_FORMAT) {
         *value = engine->format;
+        return CLARUS_OK;
+    }
+    if (param == CLARUS_PARAM_PAUSE_SCALE) {
+        *value = engine->pause_scale;
         return CLARUS_OK;
     }
     s = setting_of(param);

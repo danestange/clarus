@@ -105,6 +105,7 @@ public class SettingsActivity extends Activity {
         addHeader("Speaking");
         addSeek("Rate scale (% of Android's rate)", "rateScale", 100, 50, 250, null);
         addSeek("Consonant clarity (0 natural, 1 crisp, 2 full)", "clarity", 0, 0, 2, null);
+        addSeek("Pause length (% of Clarus's own pauses)", "pauseScale", 100, 50, 250, null);
 
         // ---- voice ----
         addHeader("Voice (unset = the voice's own value)");

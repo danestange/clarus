@@ -189,6 +189,7 @@ public class ClarusService extends TextToSpeechService {
             NativeEngine.nativeSetParam(h, NativeEngine.PARAM_RATE,
                     Settings.clarusRate(ratePercent, Settings.rateScale(p)));
             NativeEngine.nativeSetParam(h, NativeEngine.PARAM_CLARITY, Settings.clarity(p));
+            NativeEngine.nativeSetParam(h, NativeEngine.PARAM_PAUSE_SCALE, Settings.pauseScale(p));
             NativeEngine.nativeSetParam(h, NativeEngine.PARAM_ABBREVIATIONS,
                     Settings.abbreviations(p) ? 1 : 0);
             NativeEngine.nativeSetParam(h, NativeEngine.PARAM_READ_YEARS,

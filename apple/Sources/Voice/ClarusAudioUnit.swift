@@ -147,6 +147,8 @@ public final class ClarusAudioUnit: AVSpeechSynthesisProviderAudioUnit {
         synth.set(CLARUS_PARAM_VOLUME, volume)
         // Reading and output.
         synth.set(CLARUS_PARAM_CLARITY, settings.clarity)
+        synth.set(CLARUS_PARAM_PAUSE_SCALE,
+                  max(50, min(250, settings.pauseScale)))
         synth.set(CLARUS_PARAM_ABBREVIATIONS, settings.abbreviations ? 1 : 0)
         synth.set(CLARUS_PARAM_READ_YEARS, settings.readYears ? 1 : 0)
         synth.set(CLARUS_PARAM_BUILTIN_DICTIONARY, settings.builtinDictionary ? 1 : 0)
