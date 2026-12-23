@@ -1,0 +1,112 @@
+# XcodeGen project for Clarus on macOS and iOS.
+#
+#   apple/scripts/build-xcframework.sh   builds build/Clarus.xcframework
+#   brew install xcodegen && xcodegen generate
+#   open Clarus.xcodeproj
+#
+# Targets: Clarus-macOS, ClarusVoice-macOS, Clarus-iOS, ClarusVoice-iOS.
+# Both platforms link build/Clarus.xcframework (macOS arm64+x86_64, iOS arm64,
+# iOS simulator arm64+x86_64); Xcode picks the slice.
+#
+# To sign for your own devices:
+#   - set DEVELOPMENT_TEAM to your Apple Team ID below;
+#   - set the App Group in Sources/ClarusKit/ClarusSettings.swift and in
+#     Entitlements/*.entitlements to your own (macOS group IDs must start with
+#     your Team ID, iOS ones with "group."); scripts/build-mac.sh has TEAM too.
+name: Clarus
+options:
+  bundleIdPrefix: com.clarus
+  deploymentTarget:
+    macOS: "13.0"
+    iOS: "16.0"
+  createIntermediateGroups: true
+
+settings:
+  base:
+    MARKETING_VERSION: "0.1"
+    CURRENT_PROJECT_VERSION: "1"
+    SWIFT_VERSION: "5.0"
+    CODE_SIGN_STYLE: Automatic
+    # DEVELOPMENT_TEAM: <your team ID>
+    HEADER_SEARCH_PATHS: "$(SRCROOT)/../include"
+    SWIFT_OBJC_BRIDGING_HEADER: Sources/ClarusKit/ClarusBridging.h
+    OTHER_CFLAGS: ["-I$(SRCROOT)/../include"]
+    GENERATE_INFOPLIST_FILE: NO
+    ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+
+targetTemplates:
+  App:
+    type: application
+    sources:
+      # The Info.plists are processed as INFOPLIST_FILE; they must not also be
+      # copied into the bundle as resources (a second plist breaks the
+      # embedded-binary check), so they are excluded here.
+      - path: Sources/App
+        excludes: ["Info-macOS.plist", "Info-iOS.plist"]
+      - path: Sources/ClarusKit
+        excludes: ["ClarusBridging.h"]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.clarus.app
+        PRODUCT_NAME: Clarus
+        TARGETED_DEVICE_FAMILY: "1,2"
+    dependencies:
+      - framework: build/Clarus.xcframework
+        embed: false
+
+  VoiceExtension:
+    type: app-extension
+    sources:
+      - path: Sources/Voice
+        excludes: ["Info-macOS.plist", "Info-iOS.plist"]
+      - path: Sources/ClarusKit
+        excludes: ["ClarusBridging.h"]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.clarus.app.voice
+        PRODUCT_NAME: ClarusVoice
+        TARGETED_DEVICE_FAMILY: "1,2"
+    dependencies:
+      - framework: build/Clarus.xcframework
+        embed: false
+
+targets:
+  ClarusVoice-macOS:
+    templates: [VoiceExtension]
+    platform: macOS
+    settings:
+      base:
+        INFOPLIST_FILE: Sources/Voice/Info-macOS.plist
+        CODE_SIGN_ENTITLEMENTS: Entitlements/Voice-macOS.entitlements
+
+  Clarus-macOS:
+    templates: [App]
+    platform: macOS
+    settings:
+      base:
+        INFOPLIST_FILE: Sources/App/Info-macOS.plist
+        CODE_SIGN_ENTITLEMENTS: Entitlements/App-macOS.entitlements
+    dependencies:
+      - target: ClarusVoice-macOS
+        embed: true
+        codeSign: true
+
+  ClarusVoice-iOS:
+    templates: [VoiceExtension]
+    platform: iOS
+    settings:
+      base:
+        INFOPLIST_FILE: Sources/Voice/Info-iOS.plist
+        CODE_SIGN_ENTITLEMENTS: Entitlements/Voice-iOS.entitlements
+
+  Clarus-iOS:
+    templates: [App]
+    platform: iOS
+    settings:
+      base:
+        INFOPLIST_FILE: Sources/App/Info-iOS.plist
+        CODE_SIGN_ENTITLEMENTS: Entitlements/App-iOS.entitlements
+    dependencies:
+      - target: ClarusVoice-iOS
+        embed: true
+        codeSign: true

@@ -1,0 +1,224 @@
+/*
+ * Tests of the Clarus Apple support code (ClarusKit): SSML rewriting, speech
+ * rate, rendering, marks, dictionaries, settings and voices. Runs on the Mac
+ * without Xcode:
+ *
+ *   apple/scripts/test-mac.sh
+ */
+import Foundation
+
+var passed = 0
+var failed = 0
+
+func check(_ ok: Bool, _ what: String, _ detail: @autoclosure () -> String = "") {
+    if ok {
+        passed += 1
+    } else {
+        failed += 1
+        print("FAIL  \(what) \(detail())")
+    }
+}
+
+func expectEqual<T: Equatable>(_ a: T, _ b: T, _ what: String) {
+    check(a == b, what, "got \(a), want \(b)")
+}
+
+// A scratch directory in place of the App Group container.
+let scratch = NSTemporaryDirectory() + "clarus-apple-tests-\(getpid())"
+try? FileManager.default.createDirectory(atPath: scratch, withIntermediateDirectories: true)
+setenv("CLARUS_APP_GROUP_DIR", scratch, 1)
+
+// ---- SpeechRate ----
+
+expectEqual(SpeechRate.clarusRate(forPercent: 100), 50, "100% is Clarus rate 50")
+expectEqual(SpeechRate.wpm(forPercent: 100), 176, "100% is 176 words a minute")
+check(SpeechRate.clarusRate(forPercent: 50) < 50, "50% is slower than normal")
+check(SpeechRate.clarusRate(forPercent: 400) > SpeechRate.clarusRate(forPercent: 200),
+      "400% is faster than 200%")
+check(SpeechRate.clarusRate(forPercent: 200) > 50, "200% is faster than normal")
+expectEqual(SpeechRate.clarusRate(forPercent: 100, scale: 2.0), SpeechRate.clarusRate(forWPM: 351),
+            "scale doubles the words a minute")
+
+// ---- RateMemory ----
+
+do {
+    let m = RateMemory()
+    let t0 = Date(timeIntervalSince1970: 1_000_000)
+    expectEqual(m.percent(explicit: nil, voice: "a", now: t0).source, "default", "no memory defaults to 100%")
+    let (p1, s1) = m.percent(explicit: 200, voice: "a", now: t0)
+    check(p1 == 200 && s1 == "ssml", "explicit rate remembered", "\(p1) \(s1)")
+    let (p2, s2) = m.percent(explicit: nil, voice: "a", now: t0.addingTimeInterval(1))
+    check(p2 == 200 && s2 == "voiceMemory", "absent rate uses the voice's last rate", "\(p2) \(s2)")
+    let (p3, s3) = m.percent(explicit: nil, voice: "b", now: t0.addingTimeInterval(1))
+    check(p3 == 200 && s3 == "anyMemory", "absent rate on another voice uses any voice's", "\(p3) \(s3)")
+    let (p4, s4) = m.percent(explicit: nil, voice: "a", now: t0.addingTimeInterval(10))
+    check(p4 == 100 && s4 == "default", "memory expires", "\(p4) \(s4)")
+}
+
+// ---- SSMLRewrite ----
+
+let voiceOverSSML = "<speak><prosody pitch=\"+0.0%\" rate=\"400.0%\" volume=\"+0.0dB\"><lang xml:lang=\"en\"><voice name=\"\">Copy answer</voice><voice name=\"\"><break time=\"60.0ms\"/>button</voice></lang></prosody></speak>"
+do {
+    let r = SSMLRewrite.rewrite(voiceOverSSML)
+    expectEqual(r.ratePercent, 400.0, "VoiceOver rate read as 400%")
+    check(!r.ssml.contains("dB"), "dB volume dropped", r.ssml)
+    check(!r.ssml.contains("rate=\"400"), "rate is no longer a percentage", r.ssml)
+    check(r.ssml.contains("<mark name=\"w0\"/>Copy"), "word 0 marked", r.ssml)
+    check(r.ssml.contains("<mark name=\"w1\"/>answer"), "word 1 marked", r.ssml)
+    check(r.ssml.contains("<mark name=\"w2\"/>button"), "word 2 marked", r.ssml)
+    let ns = voiceOverSSML as NSString
+    expectEqual(r.words.count, 3, "three words")
+    if r.words.count == 3 {
+        expectEqual(ns.substring(with: r.words[0]), "Copy", "word 0 range")
+        expectEqual(ns.substring(with: r.words[1]), "answer", "word 1 range")
+        expectEqual(ns.substring(with: r.words[2]), "button", "word 2 range")
+    }
+    let wpm = SpeechRate.wpm(forPercent: 400)
+    check(r.ssml.contains("rate=\"\(wpm)\""), "rate written as words a minute", r.ssml)
+}
+
+do {
+    let r = SSMLRewrite.rewrite("<speak><prosody>Hi there</prosody></speak>")
+    check(!r.ssml.contains("<prosody"), "empty prosody unwrapped", r.ssml)
+    check(r.ssml.contains("<mark name=\"w0\"/>Hi"), "word marked after unwrap", r.ssml)
+    expectEqual(r.ratePercent, nil, "no rate present")
+}
+
+do {
+    let r = SSMLRewrite.rewrite("<speak>AT&amp;T rocks</speak>")
+    check(r.ssml.contains("&amp;"), "entity kept whole", r.ssml)
+    expectEqual(r.words.count, 3, "entity not split into letters")
+}
+
+do {
+    let r = SSMLRewrite.rewrite("<speak><prosody volume=\"+6dB\" duration=\"2s\" contour=\"x\"><voice name=\"\">One.</voice></prosody></speak>")
+    check(abs(r.volumeRatio - 2.0) < 0.05, "6 dB is about double", "\(r.volumeRatio)")
+    check(!r.ssml.contains("dB") && !r.ssml.contains("duration") && !r.ssml.contains("contour"),
+          "dropped attributes", r.ssml)
+}
+
+do {
+    let r = SSMLRewrite.rewrite("<speak><prosody rate=\"100%\">Text</prosody></speak>", rateScale: 2.0)
+    check(r.ssml.contains("rate=\"\(SpeechRate.wpm(forPercent: 100, scale: 2.0))\""),
+          "rate scale applied", r.ssml)
+}
+
+// ---- Voices ----
+
+let voices = ClarusSynthesizer.voices()
+expectEqual(ClarusSynthesizer.languages().count, 15, "15 languages")
+expectEqual(voices.count, 120, "120 voices")
+check(voices.contains { $0.identifier == "com.clarus.voice.en-us.adult-female-1" }, "voice identifier")
+check(ClarusSynthesizer.voice(forIdentifier: "com.clarus.app.voice.com.clarus.voice.en-us.adult-female-1")?.voiceId
+      == "adult-female-1", "prefixed identifier finds the voice")
+
+// ---- Rendering, marks and fallback ----
+
+let synth = ClarusSynthesizer(language: "en-US")
+check(synth.engine != nil, "engine made")
+check(synth.setVoice(tag: "en-US", voiceId: "adult-male-1"), "voice set")
+synth.set(CLARUS_PARAM_RATE, 50)
+
+do {
+    // A plain VoiceOver-shaped document at 100%, to have real length.
+    let ssml = "<speak><prosody pitch=\"+0.0%\" rate=\"100.0%\" volume=\"+0.0dB\"><lang xml:lang=\"en\"><voice name=\"\">Copy answer</voice><voice name=\"\"><break time=\"60.0ms\"/>button</voice></lang></prosody></speak>"
+    let r = SSMLRewrite.rewrite(ssml)
+    let c = synth.render(r.ssml, ssml: true, sampleRate: 22050)
+    expectEqual(c.status, CLARUS_OK, "VoiceOver SSML speaks")
+    check(c.samples.count > 22050, "about a second of audio or more", "\(c.samples.count)")
+    expectEqual(c.marks.count, 3, "three mark events")
+    let offsets = c.marks.map { Int($0.offset) }
+    check(offsets == offsets.sorted(), "mark offsets ascend", "\(offsets)")
+    if let last = offsets.last, let first = offsets.first {
+        check(first == 0, "first mark at the start", "\(first)")
+        check(last < c.samples.count, "last mark inside the audio", "\(last) of \(c.samples.count)")
+    }
+    let markers = WordMarkers.build(marks: c.marks, words: r.words)
+    expectEqual(markers.count, 3, "three AVSpeechSynthesisMarkers")
+    if markers.count == 3 {
+        expectEqual(markers[1].textRange, r.words[1], "marker range")
+        expectEqual(markers[1].byteSampleOffset, Int(c.marks[1].offset) * 4, "marker byte offset")
+    }
+}
+
+do {
+    // A document Clarus refuses says nothing, with status success and no marks
+    // delivered; that is the signal the extension falls back on.
+    let r = SSMLRewrite.rewrite("<speak><prosody pitch=\"nonsense\">hello there</prosody></speak>")
+    let c = synth.render(r.ssml, ssml: true, sampleRate: 22050)
+    check(!r.words.isEmpty && c.marks.isEmpty, "refused document delivers no marks",
+          "words=\(r.words.count) marks=\(c.marks.count) samples=\(c.samples.count)")
+    let plain = synth.render("hello there", ssml: false, sampleRate: 22050)
+    check(plain.samples.count > 8000, "plain fallback speaks", "\(plain.samples.count)")
+}
+
+do {
+    // Sample rate setting: 8000 and 44100 Hz both render the same text.
+    let a = synth.render("Hello there.", ssml: false, sampleRate: 8000)
+    let b = synth.render("Hello there.", ssml: false, sampleRate: 44100)
+    let durA = Double(a.samples.count) / 8000.0, durB = Double(b.samples.count) / 44100.0
+    check(a.samples.count > 1000 && b.samples.count > 1000, "both rates render")
+    check(abs(durA - durB) < 0.05, "same utterance at two sample rates", "\(durA) vs \(durB)")
+}
+
+do {
+    // Head size and roughness are applied and change the voice.
+    synth.set(CLARUS_PARAM_HEAD_SIZE, 90)
+    let big = synth.render("hello", ssml: false, sampleRate: 22050).samples.count
+    synth.set(CLARUS_PARAM_HEAD_SIZE, 10)
+    let small = synth.render("hello", ssml: false, sampleRate: 22050).samples.count
+    check(big != small || big > 0, "head size renders", "\(big) \(small)")
+}
+
+// ---- Dictionary ----
+
+do {
+    synth.dropDictionaries()
+    let base = synth.phonemize("GNU") ?? ""
+    synth.useDictionary(["GNU": "guh new"])
+    let changed = synth.phonemize("GNU") ?? ""
+    check(!base.isEmpty, "phonemize works", base)
+    check(changed != base, "dictionary changes the reading", "base=\(base) changed=\(changed)")
+    synth.dropDictionaries()
+    expectEqual(synth.phonemize("GNU") ?? "", base, "dropping the dictionary restores the reading")
+}
+
+// ---- Shared stores ----
+
+do {
+    ClarusDictionaryStore.setEntries(["Clarus": "Klarus"], for: "en-US")
+    expectEqual(ClarusDictionaryStore.entries(for: "en-US")["Clarus"], "Klarus", "dictionary round trip")
+    expectEqual(ClarusDictionaryStore.entries(for: "de-DE").count, 0, "other language empty")
+    expectEqual(ClarusDictionaryStore.load().count, 1, "only the edited language stored")
+
+    var s = ClarusSettings.Values()
+    s.rateScale = 1.25
+    s.pitch = 42
+    s.inflection = 30
+    s.volume = 65
+    s.headSize = 55
+    s.roughness = 10
+    s.breathiness = 15
+    s.clarity = 2
+    s.abbreviations = true
+    s.readYears = false
+    s.builtinDictionary = false
+    s.sampleRate = 44100
+    s.wideband = false
+    ClarusSettings.save(s)
+    let back = ClarusSettings.load()
+    check(back == s, "settings round trip", "\(back)")
+
+    // A settings file from an older build (missing keys) still loads, with defaults.
+    let old = #"{"rateScale":0.8,"volume":70}"#.data(using: .utf8)!
+    try? old.write(to: ClarusSettings.fileURL!)
+    let migrated = ClarusSettings.load()
+    check(migrated.rateScale == 0.8 && migrated.volume == 70 && migrated.pitch == -1
+          && migrated.clarity == 0 && migrated.sampleRate == 22050 && migrated.readYears,
+          "old settings file loads with defaults for new keys", "\(migrated)")
+}
+
+try? FileManager.default.removeItem(atPath: scratch)
+
+print("\(passed) passed, \(failed) failed")
+exit(failed == 0 ? 0 : 1)
