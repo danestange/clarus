@@ -98,7 +98,11 @@ public enum ClarusSettings {
     }
 
     public static func save(_ v: Values) {
-        guard let url = fileURL, let data = try? JSONEncoder().encode(v) else { return }
-        try? data.write(to: url, options: .atomic)
+        guard let url = fileURL else { return }
+        do {
+            try JSONEncoder().encode(v).write(to: url, options: .atomic)
+        } catch {
+            NSLog("ClarusSettings: save to %@ failed: %@", url.path, String(describing: error))
+        }
     }
 }

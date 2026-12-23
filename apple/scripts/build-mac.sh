@@ -23,8 +23,9 @@ set -eu
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 ROOT=$(cd "$HERE/.." && pwd)
 ZIG=${ZIG:-zig}
-IDENTITY=${IDENTITY:--}
+USER_IDENTITY=${IDENTITY-}
 TEAM=${TEAM:-88Z55GZ4J2}
+IDENTITY=${USER_IDENTITY:--}
 LANGS=${LANGS:-"enus engb eses esus dede frfr frca itit plpl fifi ptbr jajp kokr zhcn zhtw"}
 MINVER=${MINVER:-13.0}
 SDK=$(xcrun --sdk macosx --show-sdk-path)
@@ -49,6 +50,21 @@ done
 
 zarch() {
     if [ "$1" = arm64 ]; then echo aarch64; else echo "$1"; fi
+}
+
+# An "Apple Development" signing identity of this team, if one is in the keychain.
+# macOS lets only a team-signed app write the App Group container, so the copy
+# installed here is signed with it; the shareable zip stays ad hoc signed.
+team_identity() {
+    security find-identity -v -p codesigning 2>/dev/null \
+        | sed -n 's/.*"\(Apple Development: .*\)"/\1/p' \
+        | while IFS= read -r name; do
+            if security find-certificate -c "$name" -p 2>/dev/null \
+                | openssl x509 -noout -subject 2>/dev/null | grep -q "OU=$TEAM\b"; then
+                echo "$name"
+                break
+            fi
+        done
 }
 
 SWIFTTOOLS="-O -whole-module-optimization -sdk $SDK -application-extension"
@@ -145,16 +161,14 @@ cat > "$BUILD/app.entitlements" <<ENT
 </dict></plist>
 ENT
 
-echo "==> codesign ($IDENTITY)"
-if [ "$IDENTITY" = "-" ]; then
-  codesign --force --sign - --entitlements "$BUILD/voice.entitlements" "$PLUG"
-  codesign --force --sign - --entitlements "$BUILD/app.entitlements" "$APP"
-else
-  codesign --force --sign "$IDENTITY" --entitlements "$BUILD/voice.entitlements" "$PLUG"
-  codesign --force --sign "$IDENTITY" --entitlements "$BUILD/app.entitlements" "$APP"
-fi
+sign_app() {
+    codesign --force --sign "$1" --entitlements "$BUILD/voice.entitlements" "$PLUG"
+    codesign --force --sign "$1" --entitlements "$BUILD/app.entitlements" "$APP"
+    codesign --verify --deep --strict "$APP" && echo "signature OK"
+}
 
-codesign --verify --deep --strict "$APP" && echo "signature OK"
+echo "==> codesign ($IDENTITY)"
+sign_app "$IDENTITY"
 
 if [ "$ZIP" = 1 ]; then
     echo "==> shareable zip"
@@ -189,6 +203,16 @@ TXT
 fi
 
 if [ "$INSTALL" = 1 ]; then
+  if [ -z "$USER_IDENTITY" ]; then
+    DEV=$(team_identity || true)
+    if [ -n "$DEV" ]; then
+      echo "==> signing the installed app for the App Group ($DEV)"
+      IDENTITY="$DEV"
+      sign_app "$IDENTITY"
+    else
+      echo "==> no Apple Development identity for team $TEAM: settings will not save in the App Group"
+    fi
+  fi
   echo "==> install to /Applications"
   rm -rf /Applications/Clarus.app
   cp -R "$APP" /Applications/Clarus.app
