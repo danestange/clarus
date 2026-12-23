@@ -217,8 +217,13 @@ def main():
     gen = res / "gen"
     gen.mkdir()
     run(tools / "aapt2", "compile", "--dir", HERE / "res", "-o", res / "resources.zip", quiet=True)
+    assets = BUILD / "assets"
+    assets.mkdir(parents=True, exist_ok=True)
+    for name in ("LICENSE", "NOTICE"):
+        shutil.copyfile(ROOT / name, assets / name)
     run(tools / "aapt2", "link", "-o", res / "resources.apk", "-I", android_jar,
-        "--manifest", HERE / "AndroidManifest.xml", "--java", gen, res / "resources.zip", quiet=True)
+        "--manifest", HERE / "AndroidManifest.xml", "--java", gen, "-A", assets,
+        res / "resources.zip", quiet=True)
 
     # ---- java -> dex ----
     print("==> java (javac, d8)")
