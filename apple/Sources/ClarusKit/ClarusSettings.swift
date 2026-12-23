@@ -97,12 +97,19 @@ public enum ClarusSettings {
         return v
     }
 
-    public static func save(_ v: Values) {
-        guard let url = fileURL else { return }
+    /// Writes the settings; true if they reached disk. False means the app has no writable
+    /// App Group container (an ad-hoc signed build on macOS cannot write it).
+    @discardableResult
+    public static func save(_ v: Values) -> Bool {
+        guard let url = fileURL else { return false }
         do {
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(),
+                                                    withIntermediateDirectories: true)
             try JSONEncoder().encode(v).write(to: url, options: .atomic)
+            return true
         } catch {
             NSLog("ClarusSettings: save to %@ failed: %@", url.path, String(describing: error))
+            return false
         }
     }
 }

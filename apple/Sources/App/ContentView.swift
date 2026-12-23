@@ -237,8 +237,11 @@ struct ContentView: View {
     }
 
     private func saveSettings() {
-        ClarusSettings.save(currentSettings())
-        status = "Settings saved. They apply the next time the voice speaks."
+        if ClarusSettings.save(currentSettings()) {
+            status = "Settings saved. They apply the next time the voice speaks."
+        } else {
+            status = "Settings could not be saved: this build is not signed for the shared settings folder. Install a build signed with an Apple Development certificate."
+        }
     }
 
     private func speak() {
