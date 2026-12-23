@@ -192,6 +192,21 @@ public final class ClarusSynthesizer {
 
     // MARK: - Synthesis
 
+    /// Drops the trailing silence of a rendered utterance, keeping `keepSeconds` of it: the timing
+    /// rules end a sentence with a 380 ms pause of exact zeros, and a system voice that hands that
+    /// to VoiceOver makes every item (and the hint delay after it) feel that much slower.
+    public static func trimTrailingSilence(_ samples: [Float32], sampleRate: Double,
+                                           keepSeconds: Double = 0.010) -> [Float32] {
+        var end = samples.count
+        var last = end
+        while last > 0 && samples[last - 1] == 0 { last -= 1 }
+        if last == 0 { return samples }             /* all silence: leave it as it is */
+        let keep = Int(sampleRate * keepSeconds)
+        let wanted = min(samples.count, last + keep)
+        if wanted < end { end = wanted }
+        return Array(samples[0..<end])
+    }
+
     /// The phonetic transcription of a text as the engine would speak it.
     public func phonemize(_ text: String, ssml: Bool = false) -> String? {
         guard let e = engine else { return nil }

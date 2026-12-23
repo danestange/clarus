@@ -98,19 +98,20 @@ the voice list (64 checks).
   an `AVSpeechSynthesisProviderVoice`: identifier
   `com.clarus.voice.<lang>.<voice-id>`, primary language the BCP 47 tag,
   gender and age from the voice.
-- **Streaming.** `synthesizeSpeechRequest` starts a worker on a serial queue;
-  Clarus (about 200× real time) pushes audio into `RenderStream`, and the
-  real-time `internalRenderBlock` drains it. The buffer is bounded at 10 s of
-  audio: while the host does not pull (a paused read) the worker blocks in the
-  event handler, so a paused utterance holds ~1 MB, not the whole book; a new
-  request or `cancelSpeechRequest` bumps the generation, wakes the worker and
-  stops the engine (`clarus_engine_cancel`). The render block always reports a
-  full buffer (the host plays a short one as if it were full, zeros and all)
-  and sets `offlineUnitRenderAction_Complete` when the utterance is drained.
-  `RenderStream.read` waits until a **full** host buffer is available while the
-  utterance is being made (and only hands back a shorter piece, zero-padded, at
-  the end): returning a partly filled buffer mid-speech inserted zeros into the
-  audio and was heard as crackle. Clarus makes 22050 Hz, Float32, wideband
+- **Rendering and latency.** `synthesizeSpeechRequest` starts a worker on a
+  serial queue. Clarus runs at about 200× real time (1–3 ms for a VoiceOver
+  phrase), so the worker renders the whole request, trims the trailing
+  sentence silence (a period ends in ~380 ms of exact zeros; VoiceOver waits
+  for the audio before starting its hint delay and the next item, so 10 ms of
+  tail is kept and the rest dropped), and hands the finished buffer to
+  `RenderStream` at once for the real-time `internalRenderBlock` to drain.
+  `RenderStream` is bounded at 10 s of audio and generation-numbered: a new
+  request or `cancelSpeechRequest` bumps the generation and stops the engine
+  (`clarus_engine_cancel`). The render block always reports a full buffer (the
+  host plays a short one as if it were full, zeros and all) and sets
+  `offlineUnitRenderAction_Complete` when the utterance is drained. Returning
+  a partly filled buffer mid-speech inserted zeros into the audio and was
+  heard as crackle, so it never does. Clarus makes 22050 Hz, Float32, wideband
   samples itself; nothing is resampled here.
 - **SSML.** VoiceOver sends utterances like
   `<speak><prosody pitch="+0.0%" rate="400.0%" volume="+0.0dB"><lang xml:lang="en">…`.

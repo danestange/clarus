@@ -218,6 +218,18 @@ do {
     expectEqual(ClarusDictionaryStore.entries(for: "de-DE").count, 0, "other language empty")
     expectEqual(ClarusDictionaryStore.load().count, 1, "only the edited language stored")
 
+    // Trailing silence trimmed for VoiceOver: sentence-end zeros go, speech stays.
+    do {
+        var pcm = [Float32](repeating: 0.25, count: 1000)
+        pcm += [Float32](repeating: 0, count: 4000)
+        let trimmed = ClarusSynthesizer.trimTrailingSilence(pcm, sampleRate: 1000, keepSeconds: 0.010)
+        check(trimmed.count == 1010, "trim trailing silence keeps 10 ms", "\(trimmed.count)")
+        check(trimmed.last == 0 && trimmed[999] == 0.25, "trim keeps the speech", "\(trimmed.last ?? 0)")
+        let quiet = [Float32](repeating: 0, count: 50)
+        check(ClarusSynthesizer.trimTrailingSilence(quiet, sampleRate: 1000).count == 50,
+              "all-silence utterance untouched", "")
+    }
+
     var s = ClarusSettings.Values()
     s.rateScale = 1.25
     s.pauseScale = 175
