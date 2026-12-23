@@ -18,3 +18,15 @@ __pycache__
 # The Zig build (build.zig)
 .zig-cache
 zig-out
+
+# The Apple app project (apple/)
+apple/build/
+apple/Clarus.xcodeproj/
+
+# The Android build (android/)
+android/build/
+android/__pycache__/
+/dist/
+
+# macOS folder metadata
+.DS_Store
