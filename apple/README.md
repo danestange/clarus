@@ -172,7 +172,11 @@ the voice list (64 checks).
     consonants, 2 full clarity), pause length (50-250% of Clarus's own comma,
     phrase and sentence pauses (`CLARUS_PARAM_PAUSE_SCALE`) and of VoiceOver's
     own `<break>` gaps: its 60 ms between a name and its role and 250 ms
-    between pieces scale with the same slider);
+    between pieces scale with the same slider; the zero tail between items is
+    60 ms at 100%, 30 ms at 50%, 150 ms at 250%). On an iPhone with no App
+    Group (free Apple ID) the extension cannot read these settings; it then
+    offers each voice with **Fast pauses** (50%) and **Long pauses** (200%)
+    presets as extra voices);
   - the voice's parameters: pitch, inflection (pitch range), volume, head
     size, roughness, breathiness;
   - reading: expand abbreviations, read four-digit years as years, built-in

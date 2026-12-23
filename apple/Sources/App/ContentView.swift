@@ -240,7 +240,7 @@ struct ContentView: View {
         if ClarusSettings.save(currentSettings()) {
             status = "Settings saved. They apply the next time the voice speaks."
         } else {
-            status = "Settings could not be saved: this build is not signed for the shared settings folder. Install a build signed with an Apple Development certificate."
+            status = "Settings could not be saved: this build has no writable shared settings folder (a free Apple ID gives no App Groups). In VoiceOver, pick a voice ending in Fast pauses or Long pauses to change the pauses."
         }
     }
 

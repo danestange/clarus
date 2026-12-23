@@ -89,6 +89,21 @@ public enum ClarusSettings {
         containerURL?.appendingPathComponent("clarus-settings.json")
     }
 
+    /// Whether the App Group container is there and writable. False on an iPhone sideloaded
+    /// with a free Apple ID, which gets no App Group: the extension then offers pause presets
+    /// as voices instead of reading the app's slider.
+    public static let sharedAvailable: Bool = {
+        guard let dir = containerURL else { return false }
+        let probe = dir.appendingPathComponent(".clarus-write-probe-\(UUID().uuidString)")
+        do {
+            try Data().write(to: probe)
+            try? FileManager.default.removeItem(at: probe)
+            return true
+        } catch {
+            return false
+        }
+    }()
+
     public static func load() -> Values {
         guard let url = fileURL, let data = try? Data(contentsOf: url),
               let v = try? JSONDecoder().decode(Values.self, from: data) else {
