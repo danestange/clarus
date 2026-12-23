@@ -1,6 +1,6 @@
 # Clarus
 
-Clarus is a self-contained, MIT-licensed C11 formant text-to-speech engine. It has a small, modern C API (`include/clarus.h`, `libclarus.so.1`), supports 15 languages, and comes with a command-line tool (`clarus`), a Speech Dispatcher output module (`sd_clarus`), and an NVDA add-on for 32-bit, 64-bit and ARM64 Windows. The same engine also runs in UEFI firmware and inside the Linux kernel; see [UEFI and the Linux Kernel](#uefi-and-the-linux-kernel).
+Clarus is a self-contained, MIT-licensed C11 formant text-to-speech engine. It has a small, modern C API (`include/clarus.h`, `libclarus.so.1`), supports 15 languages, and comes with a command-line tool (`clarus`), a Speech Dispatcher output module (`sd_clarus`), an NVDA add-on for 32-bit, 64-bit and ARM64 Windows, system voices for macOS 13+ and iOS 16+, and an Android TTS engine. The same engine also runs in UEFI firmware and inside the Linux kernel; see [UEFI and the Linux Kernel](#uefi-and-the-linux-kernel).
 
 ## Overview
 
@@ -326,6 +326,18 @@ On Linux, run `python3 addon/linda/build.py` to package the [Linda driver](addon
 
 `android/` makes Clarus an Android text-to-speech engine for TalkBack and any app using `android.speech.TextToSpeech`: a `TextToSpeechService` with a JNI bridge that streams Clarus from a worker thread into a bounded ring buffer, the same 120 voices and the same rate curve as the Apple voices, per-voice profiles, a pronunciation dictionary editor, TtsSpan handling and direct-boot awareness. It builds without Gradle from the Android SDK/NDK and a JDK (`python3 android/build.py`). See [android/README.md](android/README.md).
 
+## Keeping This Fork Up To Date
+
+This fork adds the macOS and iOS system voices (`apple/`) and the Android TTS engine (`android/`) to [Mudb0y/clarus](https://github.com/Mudb0y/clarus); everything else is upstream's. One command brings in upstream's latest commits, puts this fork's commits back on top, runs the tests and rebuilds the apps:
+
+```sh
+tools/dev/sync-upstream.sh            # fetch, rebase, test, rebuild the apps
+tools/dev/sync-upstream.sh --push     # the same, then push main to origin
+tools/dev/sync-upstream.sh --no-apps  # only fetch, rebase and test
+```
+
+It rebases instead of merging, so upstream's history is never rewritten. The one conflict that happens regularly (`tests/selfhash/en-voice-between-pieces.tsv`) is resolved and re-recorded automatically; any other conflict stops and names the file. `--push` only pushes to `origin`, the fork.
+
 ## Repository Layout
 
 - **`include/`:** The public C header (`clarus.h`) and the deprecated ECI header (`eci.h`).
@@ -339,7 +351,7 @@ On Linux, run `python3 addon/linda/build.py` to package the [Linda driver](addon
 - **`port/`:** Platform backends: Windows (`port/win32/`), UEFI firmware (`port/uefi/`), and the Linux kernel (`port/linux-kernel/`: the C library's headers mapped onto the kernel's, the lock, the scratch-stack slot, the self-test module, the Speakup synthesizer `speakup_clarus` with its install tools, and their QEMU tests).
 - **`packaging/`:** The Linux package's installer (`install.zig`), the tests of the Linux package, and the documentation of the packages (`README`, `WINDOWS.md`, `LINUX.md`).
 - **`.github/workflows/`:** The nightly build and release (`nightly.yml`).
-- **`tools/`:** Host data compiler (`tools/datac/`, `clarus-datac`), build-time table generators (`tools/gen/`), developer/check utilities and the architecture layer rules (`tools/dev/`, `layers.txt`), and the packaging tool (`tools/dist/`), which makes the packages and the nightly release.
+- **`tools/`:** Host data compiler (`tools/datac/`, `clarus-datac`), build-time table generators (`tools/gen/`), developer/check utilities, the architecture layer rules (`tools/dev/`, `layers.txt`) and `tools/dev/sync-upstream.sh` (updating this fork from upstream), and the packaging tool (`tools/dist/`), which makes the packages and the nightly release.
 - **`tests/`:** Unit tests (`tests/unit/`), public API tests (`tests/api/`), ECI tests (`tests/eci/`, `-Deci`), CLI tests (`tests/cli/`), Speech Dispatcher tests (`tests/speechd/`), NVDA driver tests (`tests/nvda/`), session corpus and self-hash regression checks (`tests/corpus/`, `tests/selfhash/`), and format/invariant test vectors (`tests/vectors/`), run by `tests/run.zig`.
 - **`docs/`:** Technical documentation (`api.md`, `DESIGN.md`, `FORMATS.md`, `LEVELS.md`, `NOTATION.md`, `using.md`, `speech-dispatcher.md`, `nvda.md`, `examples/hello.c`).
 - **`notices/`:** Open-data license notices (`notices/*.txt`), accepted license list (`notices/LICENCES`), and bibliographic citations (`notices/cite/*.txt`).
