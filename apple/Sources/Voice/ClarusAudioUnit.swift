@@ -40,7 +40,43 @@ public final class ClarusAudioUnit: AVSpeechSynthesisProviderAudioUnit {
     private var _outputBusses: AUAudioUnitBusArray!
     private let outputFormat: AVAudioFormat
 
-    private static let allVoices: [ClarusVoiceInfo] = ClarusSynthesizer.voices()
+    /// One voice the system sees: a Clarus voice, or one of its pause presets. On an iPhone
+    /// signed with a free Apple ID there is no App Group for the app's slider to write to, so
+    /// pause length is chosen as a voice preset instead ("Fast pauses", "Long pauses").
+    private struct ProviderVoice {
+        let info: ClarusVoiceInfo
+        let pauseScale: Int32            // used when suffix != nil
+        let suffix: String?
+        let label: String?
+
+        var identifier: String { info.identifier + (suffix.map { "." + $0 } ?? "") }
+        var displayName: String { info.displayName + (label.map { " (\($0))" } ?? "") }
+    }
+
+    private static let pausePresets: [(suffix: String, label: String, scale: Int32)] = [
+        ("fast-pauses", "Fast pauses", 50),
+        ("long-pauses", "Long pauses", 200),
+    ]
+
+    private static let allVoices: [ProviderVoice] = {
+        let base = ClarusSynthesizer.voices().map {
+            ProviderVoice(info: $0, pauseScale: 100, suffix: nil, label: nil)
+        }
+        #if os(iOS)
+        if !ClarusSettings.sharedAvailable {
+            var out: [ProviderVoice] = []
+            for v in base {
+                out.append(v)
+                for p in pausePresets {
+                    out.append(ProviderVoice(info: v.info, pauseScale: p.scale,
+                                             suffix: p.suffix, label: p.label))
+                }
+            }
+            return out
+        }
+        #endif
+        return base
+    }()
 
     // The system may make a new audio unit for every utterance, so what has to
     // outlive one unit is static: the rate memory (RateMemory) and this flag.
@@ -72,10 +108,11 @@ public final class ClarusAudioUnit: AVSpeechSynthesisProviderAudioUnit {
 
     public override var speechVoices: [AVSpeechSynthesisProviderVoice] {
         get {
-            Self.allVoices.map { info in
+            Self.allVoices.map { entry in
+                let info = entry.info
                 let voice = AVSpeechSynthesisProviderVoice(
-                    name: info.displayName,
-                    identifier: info.identifier,
+                    name: entry.displayName,
+                    identifier: entry.identifier,
                     primaryLanguages: [info.languageTag],
                     supportedLanguages: [info.languageTag])
                 voice.gender = info.gender == 1 ? .female : .male
@@ -106,27 +143,30 @@ public final class ClarusAudioUnit: AVSpeechSynthesisProviderAudioUnit {
                             settings: ClarusSettings.Values,
                             request: AVSpeechSynthesisProviderRequest) {
         guard stream.isLive(gen) else { return }
-        guard let info = Self.findVoice(voiceIdentifier) else {
+        guard let entry = Self.findVoice(voiceIdentifier) else {
             VoiceLog.log("request: unknown voice \(voiceIdentifier)")
             stream.finish(gen)
             return
         }
+        let info = entry.info
+        let pauseValue: Int32 = entry.suffix == nil ? max(50, min(250, settings.pauseScale))
+                                                    : entry.pauseScale
 
         // Voice and language. Kept across requests: the engine carries
         // intonation from one piece VoiceOver sends to the next.
-        if info.identifier != currentVoice {
+        if entry.identifier != currentVoice {
             if currentLanguage != info.languageTag {
                 synth.setLanguage(info.languageTag)
                 currentLanguage = info.languageTag
             }
             synth.setVoice(voiceId: info.voiceId)
-            currentVoice = info.identifier
+            currentVoice = entry.identifier
         }
         applyDictionaryIfNeeded(for: currentLanguage)
 
         // VoiceOver's SSML: rate percentages become Clarus words a minute,
         // dB volumes are dropped, a word mark is put before every word.
-        let pauseFactor = Double(max(50, min(250, settings.pauseScale))) / 100.0
+        let pauseFactor = Double(pauseValue) / 100.0
         let tailSeconds = 0.060 * pauseFactor
         let rewrite = SSMLRewrite.rewrite(ssml, rateScale: settings.rateScale, pauseScale: pauseFactor)
         let (percent, source) = RateMemory.shared.percent(explicit: rewrite.ratePercent,
@@ -149,8 +189,7 @@ public final class ClarusAudioUnit: AVSpeechSynthesisProviderAudioUnit {
         synth.set(CLARUS_PARAM_VOLUME, volume)
         // Reading and output.
         synth.set(CLARUS_PARAM_CLARITY, settings.clarity)
-        synth.set(CLARUS_PARAM_PAUSE_SCALE,
-                  max(50, min(250, settings.pauseScale)))
+        synth.set(CLARUS_PARAM_PAUSE_SCALE, pauseValue)
         synth.set(CLARUS_PARAM_ABBREVIATIONS, settings.abbreviations ? 1 : 0)
         synth.set(CLARUS_PARAM_READ_YEARS, settings.readYears ? 1 : 0)
         synth.set(CLARUS_PARAM_BUILTIN_DICTIONARY, settings.builtinDictionary ? 1 : 0)
@@ -226,7 +265,7 @@ public final class ClarusAudioUnit: AVSpeechSynthesisProviderAudioUnit {
                             info.identifier, rate, percent, source, samples.count,
                             Double(samples.count) / asbdRate * 1000.0, ms,
                             markers.count, appliedDictionary.count, Int(asbdRate),
-                            max(50, min(250, settings.pauseScale))) + "\n\(ssml)")
+                            pauseValue) + "\n\(ssml)")
     }
 
     public override func cancelSpeechRequest() {
@@ -272,7 +311,7 @@ public final class ClarusAudioUnit: AVSpeechSynthesisProviderAudioUnit {
     /// Finds a voice by the identifier the system reports. The system gives
     /// the identifier back as it was registered; some hosts prefix it with the
     /// extension's bundle identifier.
-    private static func findVoice(_ identifier: String) -> ClarusVoiceInfo? {
+    private static func findVoice(_ identifier: String) -> ProviderVoice? {
         if let v = allVoices.first(where: { $0.identifier == identifier }) { return v }
         if let v = allVoices.first(where: { identifier.hasSuffix("." + $0.identifier) }) { return v }
         let parts = identifier.split(separator: ".")
