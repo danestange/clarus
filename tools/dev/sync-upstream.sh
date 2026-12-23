@@ -2,7 +2,8 @@
 # tools/dev/sync-upstream.sh -- bring this fork up to date with Mudb0y/clarus.
 #
 #   tools/dev/sync-upstream.sh            fetch, rebase, test, rebuild the apps
-#   tools/dev/sync-upstream.sh --push     also push to your fork (origin)
+#   tools/dev/sync-upstream.sh --push     also push to your fork (origin) and
+#                                         start the nightly workflow on GitHub
 #   tools/dev/sync-upstream.sh --no-apps  only fetch, rebase and test
 #
 # Our commits stay on top of upstream's main (git rebase). The one conflict that
@@ -159,6 +160,12 @@ fi
 if [ "$PUSH" = 1 ]; then
     echo "==> pushing main to origin ($(git remote get-url origin))"
     git push --force-with-lease origin main
+    if command -v gh >/dev/null 2>&1; then
+        REPO=$(git remote get-url origin | sed -e 's#^https://github.com/##' -e 's#^git@github.com:##' -e 's#\.git$##')
+        echo "==> starting the nightly workflow on $REPO (it rebuilds and publishes everything)"
+        gh workflow run nightly.yml -R "$REPO" \
+            || echo "    (could not start the nightly workflow; run it from the Actions tab)"
+    fi
 fi
 
 echo "done: $(git log --oneline -1)"

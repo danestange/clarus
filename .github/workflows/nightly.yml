@@ -230,9 +230,103 @@ jobs:
             zig-out/nvda/
           if-no-files-found: error
 
+  apple:
+    name: Apple (macOS and iOS apps)
+    needs: version
+    # macos-26-intel acquires a runner at once; macos-latest and macos-15-intel timed out in the
+    # queue ("The job was not acquired by Runner of type hosted even after multiple attempts").
+    runs-on: macos-26-intel
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Zig
+        run: |
+          arch=$(uname -m)
+          [ "$arch" = arm64 ] || arch=x86_64
+          curl -sSfL "https://ziglang.org/download/$ZIG_VERSION/zig-$arch-macos-$ZIG_VERSION.tar.xz" | tar -xJ
+          echo "$PWD/zig-$arch-macos-$ZIG_VERSION" >> "$GITHUB_PATH"
+      - name: XcodeGen (release binary)
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/xcodegen.zip" \
+            https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
+      - name: Engine libraries for macOS, iOS device and the iOS simulator
+        run: apple/scripts/build-xcframework.sh
+      - name: Clarus.app for macOS, universal, shareable zip
+        run: apple/scripts/build-mac.sh --universal --zip
+      - name: Xcode project builds Clarus-iOS, unsigned
+        run: apple/scripts/build-xcode.sh
+      - name: Unsigned IPA for sideloading (iLoader, AltStore, Sideloadly)
+        run: |
+          APP=apple/build/xcode/Build/Products/Release-iphoneos/Clarus.app
+          rm -rf "$RUNNER_TEMP/Payload" apple/build/ipa
+          mkdir -p "$RUNNER_TEMP/Payload" apple/build/ipa stage
+          cp -R "$APP" "$RUNNER_TEMP/Payload/Clarus.app"
+          (cd "$RUNNER_TEMP" && zip -qry "$GITHUB_WORKSPACE/apple/build/ipa/clarus-ios-unsigned.ipa" Payload)
+      - name: Stage the release files
+        run: |
+          mkdir -p stage
+          cp dist/clarus-*-mac-arm64-x86_64.zip stage/clarus-nightly-mac-universal.zip
+          cp apple/build/ipa/clarus-ios-unsigned.ipa stage/clarus-nightly-ios-unsigned.ipa
+          ls -l stage
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: apple
+          path: stage/
+          if-no-files-found: error
+
+  android:
+    name: Android (SDK + NDK)
+    needs: version
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Zig
+        run: |
+          curl -sSfL "https://ziglang.org/download/$ZIG_VERSION/zig-x86_64-linux-$ZIG_VERSION.tar.xz" | tar -xJ
+          echo "$PWD/zig-x86_64-linux-$ZIG_VERSION" >> "$GITHUB_PATH"
+      - name: JDK (the image normally has one already)
+        run: |
+          command -v javac >/dev/null || {
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq openjdk-17-jdk-headless
+          }
+      - name: Android SDK, build-tools and NDK
+        env:
+          ANDROID_HOME: ${{ runner.temp }}/android-sdk
+        run: |
+          mkdir -p "$ANDROID_HOME/cmdline-tools"
+          curl -sSfL -o "$RUNNER_TEMP/cmdline-tools.zip" \
+            "https://dl.google.com/android/repository/commandlinetools-linux-13114758_latest.zip"
+          unzip -q "$RUNNER_TEMP/cmdline-tools.zip" -d "$ANDROID_HOME/cmdline-tools"
+          mv "$ANDROID_HOME/cmdline-tools/cmdline-tools" "$ANDROID_HOME/cmdline-tools/latest"
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
+            "platform-tools" "platforms;android-35" "build-tools;35.0.1" "ndk;27.2.12479018" >/dev/null
+      - name: APK (arm64-v8a, armeabi-v7a, x86_64)
+        env:
+          ANDROID_HOME: ${{ runner.temp }}/android-sdk
+        run: python3 android/build.py --jobs 4
+      - name: Stage the release file
+        run: |
+          mkdir -p stage
+          cp dist/clarus-android.apk stage/clarus-nightly-android.apk
+          ls -l stage
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android
+          path: stage/
+          if-no-files-found: error
+
   gather:
     name: Gather the packages
-    needs: [version, linux, linux-tsan, windows]
+    needs: [version, linux, linux-tsan, windows, apple, android]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -252,10 +346,36 @@ jobs:
           pattern: windows-*
           path: zig-out
           merge-multiple: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: apple
+          path: extra/apple
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: android
+          path: extra/android
       - name: The release's files and text
         env:
           VERSION: ${{ needs.version.outputs.version }}
         run: zig build nightly -- assets out "$VERSION"
+      - name: This fork's app files, sums and notes
+        run: |
+          set -eu
+          cp extra/apple/clarus-nightly-* out/assets/
+          cp extra/android/clarus-nightly-* out/assets/
+          (cd out/assets && find . -maxdepth 1 -type f ! -name SHA256SUMS -printf '%f\n' \
+            | LC_ALL=C sort | xargs sha256sum > "$RUNNER_TEMP/SHA256SUMS" \
+            && mv "$RUNNER_TEMP/SHA256SUMS" SHA256SUMS)
+          cat >> out/notes.md <<'EOF'
+
+          This fork also builds its macOS, iOS and Android apps from the same commit:
+
+          | File | What it is |
+          |---|---|
+          | `clarus-nightly-mac-universal.zip` | Clarus for macOS 13+ (Apple Silicon and Intel): `Clarus.app` with the system voice extension; see `apple/README.md` |
+          | `clarus-nightly-ios-unsigned.ipa` | Clarus for iOS 16+, unsigned, for sideloading with iLoader, AltStore or Sideloadly; see `apple/README.md` |
+          | `clarus-nightly-android.apk` | Clarus as an Android text-to-speech engine (arm64-v8a, armeabi-v7a, x86_64); see `android/README.md` |
+          EOF
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: nightly
