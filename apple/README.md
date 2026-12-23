@@ -61,7 +61,11 @@ The script builds the Clarus static library with Zig (ReleaseFast, all 15
 languages, macOS 13.0+), compiles the extension and the app with `swiftc`,
 assembles `Clarus.app`, signs it (ad hoc by default; set
 `IDENTITY="Apple Development: ..."` to sign with your certificate) and embeds
-`ClarusVoice.appex`.
+`ClarusVoice.appex`. With `--install` and no `IDENTITY` set, it signs the copy
+it installs with the Apple Development identity of `TEAM` in the keychain if
+there is one: macOS only lets a team-signed app write the App Group container,
+so an ad-hoc build's settings (and dictionary) cannot be saved. The shareable
+zip stays ad hoc signed.
 
 Open the app once (it must live in `/Applications`: macOS only picks speech
 providers up from an installed app) so the system registers the extension. The

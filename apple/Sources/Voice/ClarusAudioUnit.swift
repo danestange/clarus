@@ -217,10 +217,11 @@ public final class ClarusAudioUnit: AVSpeechSynthesisProviderAudioUnit {
             VoiceLog.log("request: SSML refused (\(String(cString: clarus_status_string(refusedStatus)))), plain text used")
         }
         VoiceLog.log(String(format: "request voice=%@ rate=%d (%.0f%% %@) samples=%d (%.0f ms) "
-                            + "synth=%.1fms markers=%d dict=%d hz=%d",
+                            + "synth=%.1fms markers=%d dict=%d hz=%d pause=%d",
                             info.identifier, rate, percent, source, samples.count,
                             Double(samples.count) / asbdRate * 1000.0, ms,
-                            markers.count, appliedDictionary.count, Int(asbdRate)) + "\n\(ssml)")
+                            markers.count, appliedDictionary.count, Int(asbdRate),
+                            max(50, min(250, settings.pauseScale))) + "\n\(ssml)")
     }
 
     public override func cancelSpeechRequest() {
