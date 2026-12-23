@@ -88,8 +88,9 @@ apple/scripts/test-mac.sh
 ```
 
 Builds the macOS library and runs `Tests/main.swift`: the rate mapping, the
-SSML rewrite against real VoiceOver documents, rendering, word marks, the
-dictionary, the shared stores, the rate memory and the voice list (54 checks).
+SSML rewrite against real VoiceOver documents (entities inside words included),
+rendering, word marks, the dictionary, the shared stores, the rate memory and
+the voice list (64 checks).
 
 ## How it works
 
@@ -123,7 +124,11 @@ dictionary, the shared stores, the rate memory and the voice list (54 checks).
   - a `<prosody>` left with no attributes is unwrapped (Clarus refuses an
     attribute-less `<prosody>`);
   - `<break>`, `<mark>`, `<emphasis>`, `pitch`, `range`, `<lang xml:lang>` and
-    `<voice name="">` pass through and Clarus handles them.
+    `<voice name="">` pass through and Clarus handles them;
+  - word boundaries are found on decoded characters, so an entity inside a
+    word (`don&apos;t`, `&#39;tis`, `don&#x2019;t`) stays one word with its mark
+    before the whole word (an entity used to split the word and make Clarus say
+    "don tee").
 - **Rate.** VoiceOver's SSML percentage is its slider: 0…100% is the lower
   half, 100…400% the upper half; the slider maps to a speed factor on a log
   scale (`3^(r/10)`, SAPI 5's: 100% = 1×, 50% = 0.58×, 400% = 7.2×), which
