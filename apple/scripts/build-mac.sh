@@ -3,14 +3,21 @@
 # Zig builds the Clarus static library, swiftc builds the Swift targets, and
 # the bundle is assembled and signed here.
 #
-#   apple/scripts/build-mac.sh            build into apple/build/Clarus.app
-#   apple/scripts/build-mac.sh --install  also copy it to /Applications and open it once
+#   apple/scripts/build-mac.sh              build into apple/build/Clarus.app (this Mac's arch)
+#   apple/scripts/build-mac.sh --universal  arm64 + x86_64 in one app (for sharing)
+#   apple/scripts/build-mac.sh --zip        also write a shareable zip in dist/
+#   apple/scripts/build-mac.sh --install    also copy it to /Applications and open it once
 #
-# Set ZIG to a Zig 0.17.1 binary if it is not on PATH.
-# Set IDENTITY to a signing identity ("Apple Development: ..." or "Developer
-# ID Application: ...") to sign with it; the default is an ad-hoc signature.
-# Set TEAM to your Apple Team ID when you use your own signing identity and
-# your own App Group (see ClarusSettings.swift).
+# Flags may be combined. A shared app is signed ad hoc (or with IDENTITY) and is
+# not notarized: the friend opens it once with right-click > Open, or System
+# Settings > Privacy & Security > Open Anyway (the zip's READ ME says so).
+# A notarized build needs a paid Apple Developer account: set IDENTITY to a
+# "Developer ID Application: ..." certificate and run `xcrun notarytool submit`
+# on the zip, then `xcrun stapler staple Clarus.app`.
+#
+# Set ZIG to a Zig 0.17.1 binary if it is not on PATH. Set IDENTITY to a
+# signing identity ("Apple Development: ..."); the default is ad-hoc.
+# Set TEAM to your Apple Team ID when it differs from the default App Group.
 set -eu
 
 HERE=$(cd "$(dirname "$0")/.." && pwd)
@@ -19,50 +26,84 @@ ZIG=${ZIG:-zig}
 IDENTITY=${IDENTITY:--}
 TEAM=${TEAM:-88Z55GZ4J2}
 LANGS=${LANGS:-"enus engb eses esus dede frfr frca itit plpl fifi ptbr jajp kokr zhcn zhtw"}
-TARGET=${TARGET:-aarch64-macos.13.0}
-ARCH=${ARCH:-arm64}
 MINVER=${MINVER:-13.0}
 SDK=$(xcrun --sdk macosx --show-sdk-path)
 BUILD="$HERE/build"
 APP="$BUILD/Clarus.app"
 PLUG="$APP/Contents/PlugIns/ClarusVoice.appex"
 GROUP="$TEAM.group.com.clarus.app"
+VERSION=0.1
 
-echo "==> Clarus library ($TARGET)"
-(cd "$ROOT" && "$ZIG" build -Doptimize=ReleaseFast -Dtarget="$TARGET" -Dlangs="$LANGS")
+ARCHS=$(uname -m)
+[ "$ARCHS" = x86_64 ] || ARCHS=arm64
+INSTALL=0
+ZIP=0
+for arg in "$@"; do
+    case "$arg" in
+        --universal) ARCHS="arm64 x86_64" ;;
+        --install) INSTALL=1 ;;
+        --zip) ZIP=1 ;;
+        *) echo "usage: build-mac.sh [--universal] [--zip] [--install]" >&2; exit 2 ;;
+    esac
+done
 
-mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$PLUG/Contents/MacOS"
+zarch() {
+    if [ "$1" = arm64 ]; then echo aarch64; else echo "$1"; fi
+}
 
-SWIFTFLAGS="-O -whole-module-optimization -target $ARCH-apple-macos$MINVER -sdk $SDK -application-extension"
+SWIFTTOOLS="-O -whole-module-optimization -sdk $SDK -application-extension"
 CFLAGS="-Xcc -I$ROOT/include -import-objc-header $HERE/Sources/ClarusKit/ClarusBridging.h"
 KIT="$HERE/Sources/ClarusKit/ClarusSynthesizer.swift $HERE/Sources/ClarusKit/ClarusSettings.swift $HERE/Sources/ClarusKit/ClarusDictionary.swift $HERE/Sources/ClarusKit/SpeechRate.swift $HERE/Sources/ClarusKit/RateMemory.swift $HERE/Sources/ClarusKit/SSMLRewrite.swift $HERE/Sources/ClarusKit/WordMarkers.swift"
 
-echo "==> ClarusVoice.appex"
-swiftc $SWIFTFLAGS $CFLAGS \
-  -module-name ClarusVoice \
-  $KIT \
-  "$HERE/Sources/Voice/AudioUnitFactory.swift" \
-  "$HERE/Sources/Voice/RenderStream.swift" \
-  "$HERE/Sources/Voice/ClarusAudioUnit.swift" \
-  -framework AVFoundation -framework CoreMedia -framework Foundation \
-  -L "$ROOT/zig-out/lib" -lclarus-static \
-  -Xlinker -e -Xlinker _NSExtensionMain \
-  -o "$PLUG/Contents/MacOS/ClarusVoice"
+rm -rf "$APP"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$PLUG/Contents/MacOS"
+
+for arch in $ARCHS; do
+    B="$BUILD/$arch"
+    rm -rf "$B"
+    mkdir -p "$B"
+
+    echo "==> Clarus library ($arch)"
+    (cd "$ROOT" && "$ZIG" build static -Doptimize=ReleaseFast -Dtarget="$(zarch "$arch")-macos.$MINVER" -Dlangs="$LANGS")
+    cp "$ROOT/zig-out/lib/libclarus-static.a" "$B/libclarus-static.a"
+
+    echo "==> ClarusVoice.appex ($arch)"
+    swiftc $SWIFTTOOLS -target "$arch-apple-macos$MINVER" $CFLAGS \
+      -module-name ClarusVoice \
+      $KIT \
+      "$HERE/Sources/Voice/AudioUnitFactory.swift" \
+      "$HERE/Sources/Voice/RenderStream.swift" \
+      "$HERE/Sources/Voice/ClarusAudioUnit.swift" \
+      -framework AVFoundation -framework CoreMedia -framework Foundation \
+      -L "$B" -lclarus-static \
+      -Xlinker -e -Xlinker _NSExtensionMain \
+      -o "$B/ClarusVoice"
+
+    echo "==> Clarus.app ($arch)"
+    swiftc $SWIFTTOOLS -target "$arch-apple-macos$MINVER" $CFLAGS \
+      -module-name Clarus -parse-as-library \
+      $KIT \
+      "$HERE/Sources/App/ClarusApp.swift" \
+      "$HERE/Sources/App/ContentView.swift" \
+      "$HERE/Sources/App/DictionaryView.swift" \
+      "$HERE/Sources/App/AboutView.swift" \
+      -framework SwiftUI -framework AVFoundation -framework Foundation \
+      -L "$B" -lclarus-static \
+      -o "$B/Clarus"
+done
+
+echo "==> assembling Clarus.app ($ARCHS)"
+if [ "$(echo $ARCHS | wc -w | tr -d ' ')" = "1" ]; then
+    cp "$BUILD/$ARCHS/Clarus" "$APP/Contents/MacOS/Clarus"
+    cp "$BUILD/$ARCHS/ClarusVoice" "$PLUG/Contents/MacOS/ClarusVoice"
+else
+    lipo -create $(for a in $ARCHS; do echo "$BUILD/$a/Clarus"; done) \
+        -output "$APP/Contents/MacOS/Clarus"
+    lipo -create $(for a in $ARCHS; do echo "$BUILD/$a/ClarusVoice"; done) \
+        -output "$PLUG/Contents/MacOS/ClarusVoice"
+fi
 
 cp "$HERE/Sources/Voice/Info-macOS.plist" "$PLUG/Contents/Info.plist"
-
-echo "==> Clarus.app"
-swiftc $SWIFTFLAGS $CFLAGS \
-  -module-name Clarus -parse-as-library \
-  $KIT \
-  "$HERE/Sources/App/ClarusApp.swift" \
-  "$HERE/Sources/App/ContentView.swift" \
-  "$HERE/Sources/App/DictionaryView.swift" \
-  "$HERE/Sources/App/AboutView.swift" \
-  -framework SwiftUI -framework AVFoundation -framework Foundation \
-  -L "$ROOT/zig-out/lib" -lclarus-static \
-  -o "$APP/Contents/MacOS/Clarus"
-
 cp "$HERE/Sources/App/Info-macOS.plist" "$APP/Contents/Info.plist"
 
 # The MIT licence and the third-party notices, shown in the app's About tab.
@@ -115,7 +156,39 @@ fi
 
 codesign --verify --deep --strict "$APP" && echo "signature OK"
 
-if [ "${1:-}" = "--install" ]; then
+if [ "$ZIP" = 1 ]; then
+    echo "==> shareable zip"
+    SHARE="$BUILD/Clarus for macOS"
+    rm -rf "$SHARE"
+    mkdir -p "$SHARE"
+    cat > "$SHARE/READ ME.txt" <<'TXT'
+Clarus for macOS - a speech synthesizer that becomes a system voice.
+
+1. Drag Clarus.app into your Applications folder (not run it from
+   Downloads: macOS only picks the voices up from an installed app).
+2. First launch: right-click (or Control-click) Clarus.app and choose Open,
+   then Open in the dialog. On macOS 15 and later you may instead open
+   System Settings, Privacy & Security, scroll down and click "Open Anyway".
+   (This build is not notarized by Apple, so Gatekeeper asks once.)
+3. Click Speak to hear a voice, then open VoiceOver Utility, Speech, Voice
+   (or System Settings, Accessibility, Spoken Content, System voice) and
+   choose a voice whose name starts with Clarus. 15 languages, 120 voices.
+4. The app's Dictionary tab teaches Clarus new words; settings in the Speak
+   tab apply to VoiceOver too.
+
+Requires macOS 13 or later. This build: arm64 + x86_64 universal.
+Contains the Clarus engine under the MIT licence (see the app's About tab
+for the licence and third-party notices).
+TXT
+    cp -R "$APP" "$SHARE/Clarus.app"
+    mkdir -p "$ROOT/dist"
+    ZIPFILE="$ROOT/dist/clarus-${VERSION}-mac-$(echo $ARCHS | tr ' ' '-').zip"
+    rm -f "$ZIPFILE"
+    (cd "$SHARE" && ditto -c -k --keepParent . "$ZIPFILE")
+    echo "zip: $ZIPFILE"
+fi
+
+if [ "$INSTALL" = 1 ]; then
   echo "==> install to /Applications"
   rm -rf /Applications/Clarus.app
   cp -R "$APP" /Applications/Clarus.app
