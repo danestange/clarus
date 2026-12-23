@@ -40,7 +40,9 @@ jobs:
 
   apple:
     name: Apple (macOS runner with Xcode)
-    runs-on: macos-latest
+    # macos-latest is an arm64 runner; GitHub's arm64 macOS capacity often leaves
+    # jobs queued until they time out, so this uses an Intel runner.
+    runs-on: macos-15-intel
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -62,6 +64,19 @@ jobs:
         run: apple/scripts/build-mac.sh
       - name: Xcode project builds Clarus-macOS and Clarus-iOS, unsigned
         run: apple/scripts/build-xcode.sh
+      - name: Unsigned IPA for sideloading (iLoader, AltStore, Sideloadly)
+        run: |
+          APP=apple/build/xcode/Build/Products/Release-iphoneos/Clarus.app
+          rm -rf "$RUNNER_TEMP/Payload" apple/build/ipa
+          mkdir -p "$RUNNER_TEMP/Payload" apple/build/ipa
+          cp -R "$APP" "$RUNNER_TEMP/Payload/Clarus.app"
+          (cd "$RUNNER_TEMP" && zip -qry "$GITHUB_WORKSPACE/apple/build/ipa/clarus-ios-unsigned.ipa" Payload)
+          ls -l apple/build/ipa/clarus-ios-unsigned.ipa
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: clarus-ios-unsigned-ipa
+          path: apple/build/ipa/clarus-ios-unsigned.ipa
+          if-no-files-found: error
 
   android:
     name: Android (Linux, SDK + NDK)
