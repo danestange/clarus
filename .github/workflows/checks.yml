@@ -54,8 +54,12 @@ jobs:
           [ "$arch" = arm64 ] || arch=x86_64
           curl -sSfL "https://ziglang.org/download/$ZIG_VERSION/zig-$arch-macos-$ZIG_VERSION.tar.xz" | tar -xJ
           echo "$PWD/zig-$arch-macos-$ZIG_VERSION" >> "$GITHUB_PATH"
-      - name: XcodeGen
-        run: brew install xcodegen
+      - name: XcodeGen (release binary; brew builds it from source on Intel and takes 10+ minutes)
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/xcodegen.zip" \
+            https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
       - name: ClarusKit tests (SSML rewrite, rate, rendering, markers, dictionary, settings)
         run: apple/scripts/test-mac.sh
       - name: Engine libraries for macOS, iOS device and the iOS simulator

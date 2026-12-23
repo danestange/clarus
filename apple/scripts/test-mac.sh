@@ -7,9 +7,13 @@ set -eu
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 ROOT=$(cd "$HERE/.." && pwd)
 ZIG=${ZIG:-zig}
-TARGET=${TARGET:-aarch64-macos.13.0}
-ARCH=${ARCH:-arm64}
 MINVER=${MINVER:-13.0}
+ARCH=${ARCH:-$(uname -m)}
+case "$ARCH" in
+    arm64) DEF_TARGET=aarch64-macos.$MINVER ;;
+    *)     DEF_TARGET=$ARCH-macos.$MINVER ;;
+esac
+TARGET=${TARGET:-$DEF_TARGET}
 SDK=$(xcrun --sdk macosx --show-sdk-path)
 BUILD="$HERE/build"
 OUT="$BUILD/clarus-apple-tests"
