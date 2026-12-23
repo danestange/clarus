@@ -231,6 +231,14 @@ do {
         check(same.ssml.contains("60.0ms") && same.ssml.contains("250ms"),
               "default leaves breaks as sent", same.ssml)
         check(same.words.count == 3, "break tags are not words", "\(same.words.count)")
+        // At VoiceOver 280% the engine keeps only 15% of a pause; the rewritten break is longer so
+        // the gap survives the speed scaling.
+        let fastDoc = "<speak><prosody rate=\"280%\">A<break time=\"250ms\"/>B</prosody></speak>"
+        let fastRewrite = SSMLRewrite.rewrite(fastDoc)
+        let f = SpeechRate.pauseFraction(forRate: 146)
+        check(abs(f - 0.15) < 0.02, "pause fraction at rate 146 is 0.15", "\(f)")
+        check(fastRewrite.ssml.contains(String(format: "%.1fms", 250.0 / f)),
+              "break compensates the speed scaling", fastRewrite.ssml)
     }
 
     // Trailing silence trimmed for VoiceOver: sentence-end zeros go, speech stays.

@@ -57,4 +57,15 @@ public enum SpeechRate {
     public static func clarusRate(forPercent p: Double, scale: Double = 1.0) -> Int32 {
         clarusRate(forWPM: Double(wpm(forPercent: p, scale: scale)))
     }
+
+    /// The fraction of a pause's written length that the engine keeps at Clarus rate parameter `r`
+    /// (src/model/vstate.c speed_percent with clarus_units_pct_tab: k = 50 + (rate*100 - 5000)/200,
+    /// P = round(100 e^((50-k)/25)) percent). At rate 50 it is 1; at rate 146 (about 575 wpm,
+    /// VoiceOver 280%) it is only 0.15, which crushed VoiceOver's own 60/250 ms breaks.
+    public static func pauseFraction(forRate r: Int32) -> Double {
+        let s_h = Int(r) * 100
+        let k = max(0, min(150, 50 + (s_h - 5000) / 200))
+        let pct = (100.0 * exp(Double(50 - k) / 25.0)).rounded()
+        return max(0.01, pct / 100.0)
+    }
 }
