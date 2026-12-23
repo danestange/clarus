@@ -362,6 +362,10 @@ void clarus_core_forget(clarus_core *e);
  */
 int  clarus_core_renew(clarus_core *e, uint32_t language);
 
+/* CLARUS_PARAM_PAUSE_SCALE: the percent (50..250) applied to the language's own boundary pause
+   silences when a stretch is spoken; 100 leaves them as the timing rules give them. */
+void clarus_eng_set_pause_scale(clarus_core *e, int32_t pct);
+
 /* The language the engine will read the next text in (a language word, code-set byte included). */
 uint32_t clarus_core_language(const clarus_core *e);
 

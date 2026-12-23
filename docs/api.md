@@ -134,6 +134,7 @@ All parameters are integers. `clarus_param_range()` gives each one's limits, and
 | | `ABBREVIATIONS` | 0..1 | default 0: expand from the abbreviation table |
 | | `BUILTIN_DICTIONARY` | 0..1 | default 1 |
 | | `CLARITY` | 0..2 | 1: crisp consonants; 2: no flapping at all, for very fast speech |
+| | `PAUSE_SCALE` | 50..250 | default 100: percent of the language's own boundary pauses (comma, phrase, sentence); explicit `` `p `` pauses and SSML `<break>` are not scaled |
 | | `PHONEME_EVENTS` | 0..1 | deliver `CLARUS_EVENT_PHONEME` |
 | **Output** (between utterances only) | `SAMPLE_RATE` | 8000, or 11025..48000 Hz | default 11025 |
 | | `SAMPLE_FORMAT` | `CLARUS_FORMAT_S16`, `CLARUS_FORMAT_F32` | `int16_t` or `float` in [-1, 1) |

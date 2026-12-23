@@ -94,6 +94,7 @@ struct clarus_engine {
     const api_lang     *lang;           /* the language the next text is read in                    */
     const clarus_voice *voice;          /* the built-in voice last loaded                           */
     int32_t             v[S_N];         /* the parameters as the caller set them                    */
+    int32_t             pause_scale;    /* CLARUS_PARAM_PAUSE_SCALE (not an ECI setting)           */
     int32_t             format;         /* clarus_sample_format                                     */
     clarus_event_fn     handler;
     void               *user;

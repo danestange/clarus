@@ -250,6 +250,10 @@ typedef enum clarus_param {
                                                stops, cross-word flaps or dropped /h/); 2 full
                                                clarity (no flapping at all), for very fast speech  */
     CLARUS_PARAM_PHONEME_EVENTS     = 21,   /* 1: deliver CLARUS_EVENT_PHONEME; 0 (default)        */
+    CLARUS_PARAM_PAUSE_SCALE        = 22,   /* 50..250: percent of the language's own boundary
+                                               pauses (comma, phrase, sentence); 100 (default)
+                                               leaves them as the rules give them; explicit
+                                               annotations (`p300) and SSML <break> are not scaled */
 
     /* -- output: between utterances only -- */
     CLARUS_PARAM_SAMPLE_RATE        = 32,   /* hertz: 8000, or 11025..48000; default 11025. Rates

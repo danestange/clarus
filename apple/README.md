@@ -163,7 +163,8 @@ the voice list (64 checks).
   files, not `UserDefaults(suiteName:)`, because cfprefsd is unreliable across
   processes. Settings (the voice parameters default to the voice's own):
   - speaking: rate scale (× VoiceOver's rate), clarity (0 natural, 1 crisp
-    consonants, 2 full clarity);
+    consonants, 2 full clarity), pause length (50-250% of Clarus's own comma,
+    phrase and sentence pauses; `CLARUS_PARAM_PAUSE_SCALE`);
   - the voice's parameters: pitch, inflection (pitch range), volume, head
     size, roughness, breathiness;
   - reading: expand abbreviations, read four-digit years as years, built-in

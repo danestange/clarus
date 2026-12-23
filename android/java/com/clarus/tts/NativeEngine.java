@@ -54,6 +54,7 @@ final class NativeEngine {
     static final int PARAM_ABBREVIATIONS = 18;
     static final int PARAM_BUILTIN_DICTIONARY = 19;
     static final int PARAM_CLARITY = 20;
+    static final int PARAM_PAUSE_SCALE = 22;
     static final int PARAM_SAMPLE_RATE = 32;
     static final int PARAM_SAMPLE_FORMAT = 33;
     static final int PARAM_WIDEBAND = 34;

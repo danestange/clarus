@@ -85,6 +85,7 @@ struct clarus_core {
     int32_t                out_rate;
     bool                   wideband;
     bool                   want_phonemes;
+    int32_t                pause_scale;     /* percent scaling boundary pauses; 100 the model's own */
     clarus_out_kind           out_kind;
     clarus_voice_state        voice;           /* the voice in force, as settings and annotations left it */
 

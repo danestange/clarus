@@ -73,6 +73,7 @@ struct ContentView: View {
     // Settings (kept in step with ClarusSettings).
     @State private var rateScale: Double = 1.0
     @State private var clarity: Double = 0
+    @State private var pauseScale: Double = 100
     @State private var pitchDefault = true
     @State private var pitch: Double = 50
     @State private var inflectionDefault = true
@@ -134,6 +135,10 @@ struct ContentView: View {
                 Slider(value: $rateScale, in: 0.5...2.5) { Text("Rate scale") }
                     .onChange(of: rateScale) { _ in saveSettings() }
                 Text("Rate scale: \(rateScale, specifier: "%.2f") times VoiceOver's rate").font(.caption)
+                Slider(value: $pauseScale, in: 50...250, step: 5) { Text("Pause length") }
+                    .onChange(of: pauseScale) { _ in saveSettings() }
+                Text("Pause length: \(Int(pauseScale))% of Clarus's own comma, phrase and sentence pauses")
+                    .font(.caption)
 
                 Picker("Clarity", selection: $clarity) {
                     Text("Natural").tag(0.0)
@@ -191,6 +196,7 @@ struct ContentView: View {
         let s = ClarusSettings.load()
         rateScale = s.rateScale
         clarity = Double(s.clarity)
+        pauseScale = Double(max(50, min(250, s.pauseScale)))
         pitchDefault = s.pitch < 0
         if s.pitch >= 0 { pitch = Double(s.pitch) }
         inflectionDefault = s.inflection < 0
@@ -215,6 +221,7 @@ struct ContentView: View {
         var s = ClarusSettings.Values()
         s.rateScale = rateScale
         s.clarity = Int32(clarity)
+        s.pauseScale = Int32(pauseScale)
         s.pitch = pitchDefault ? -1 : Int32(pitch)
         s.inflection = inflectionDefault ? -1 : Int32(inflection)
         s.volume = volumeDefault ? -1 : Int32(volume)
@@ -249,6 +256,7 @@ struct ContentView: View {
         synth.set(CLARUS_PARAM_RATE, SpeechRate.clarusRate(forPercent: 100, scale: s.rateScale))
         synth.set(CLARUS_PARAM_VOLUME, s.volume >= 0 ? s.volume : info.volume)
         synth.set(CLARUS_PARAM_CLARITY, s.clarity)
+        synth.set(CLARUS_PARAM_PAUSE_SCALE, max(50, min(250, s.pauseScale)))
         synth.set(CLARUS_PARAM_ABBREVIATIONS, s.abbreviations ? 1 : 0)
         synth.set(CLARUS_PARAM_READ_YEARS, s.readYears ? 1 : 0)
         synth.set(CLARUS_PARAM_BUILTIN_DICTIONARY, s.builtinDictionary ? 1 : 0)
