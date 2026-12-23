@@ -183,6 +183,11 @@ pub fn build(b: *Build) void {
     static.installHeader(b.path("include/clarus.h"), "clarus.h");
     b.installArtifact(static);
 
+    // The static library alone, for a target whose programs cannot run on the build host (iOS,
+    // Android): `zig build static -Dtarget=aarch64-ios.16.0` leaves zig-out/lib/libclarus-static.a.
+    const static_step = b.step("static", "The static library alone, zig-out/lib/libclarus-static.a");
+    static_step.dependOn(&b.addInstallArtifact(static, .{}).step);
+
     const test_step = b.step("test", "Build and run every test");
     const selfhash_step = b.step(
         "test-selfhash",
