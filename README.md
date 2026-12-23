@@ -36,6 +36,12 @@ Every night that `main` has changed, [the nightly workflow](.github/workflows/ni
 - **Linux kernel sources:** [clarus-nightly-kernel-src.tar.gz](https://github.com/Mudb0y/clarus/releases/download/nightly/clarus-nightly-kernel-src.tar.gz), the engine for the kernel's build system (`zig build kernel-src`), built as a module against Debian's kernel before it is published; see [port/linux-kernel/README](port/linux-kernel/README).
 - **Checksums:** [SHA256SUMS](https://github.com/Mudb0y/clarus/releases/download/nightly/SHA256SUMS).
 
+This fork's own nightly, [`nightly`](https://github.com/danestange/clarus/releases/tag/nightly), is rebuilt from this fork's `main` whenever it moves (including every upstream update brought in by `tools/dev/sync-upstream.sh`) and adds the apps to the same release:
+
+- **macOS:** [clarus-nightly-mac-universal.zip](https://github.com/danestange/clarus/releases/download/nightly/clarus-nightly-mac-universal.zip), Apple Silicon and Intel, macOS 13 or later.
+- **iOS:** [clarus-nightly-ios-unsigned.ipa](https://github.com/danestange/clarus/releases/download/nightly/clarus-nightly-ios-unsigned.ipa), iOS 16 or later, unsigned for iLoader, AltStore or Sideloadly.
+- **Android:** [clarus-nightly-android.apk](https://github.com/danestange/clarus/releases/download/nightly/clarus-nightly-android.apk), arm64-v8a, armeabi-v7a and x86_64.
+
 A nightly's version is the library's with the date of its commit as a fourth number, such as `1.0.0.20261212`, so NVDA counts it as newer than release 1.0.0 and older than 1.0.1. A nightly is published only when every test passes, but nobody has tried it by hand. [packaging/README](packaging/README) says how to build the same packages yourself.
 
 ## Building and Testing
