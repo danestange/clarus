@@ -153,16 +153,13 @@ public final class ClarusAudioUnit: AVSpeechSynthesisProviderAudioUnit {
         synth.set(CLARUS_PARAM_READ_YEARS, settings.readYears ? 1 : 0)
         synth.set(CLARUS_PARAM_BUILTIN_DICTIONARY, settings.builtinDictionary ? 1 : 0)
 
+        let started = DispatchTime.now().uptimeNanoseconds
         let plain = Self.plainText(from: ssml)
-        let collector = AudioCollector()
-        var produced = 0
-        var currentGen = gen
-        collector.sink = { ptr, n in
-            produced += n
-            return self.stream.append(currentGen, ptr, n)
-        }
-
+        var samples: [Float32] = []
+        var collected: [(name: String, offset: UInt64)] = []
         var markers: [AVSpeechSynthesisMarker] = []
+        var usedPlain = false
+        var refusedStatus: clarus_status = CLARUS_OK
 
         if plain.isEmpty {
             // VoiceOver sends empty or break-only requests as spacers between
@@ -170,43 +167,60 @@ public final class ClarusAudioUnit: AVSpeechSynthesisProviderAudioUnit {
             // preview (that is how a voice is auditioned); the rest get 10 ms
             // of silence, so the render block hands over a frame and completes.
             if Self.claimPreview() {
+                let c = AudioCollector()
                 _ = synth.render("This is Clarus.", ssml: false, sampleRate: Int(asbdRate),
-                                 wideband: settings.wideband, collection: collector)
+                                 wideband: settings.wideband, collection: c)
+                samples = ClarusSynthesizer.trimTrailingSilence(c.samples, sampleRate: asbdRate)
             } else {
-                let silence = [Float32](repeating: 0, count: 220)
-                silence.withUnsafeBufferPointer { _ = stream.append(currentGen, $0.baseAddress!, $0.count) }
+                samples = [Float32](repeating: 0, count: 220)
             }
         } else {
+            // Clarus synthesizes about 200 times faster than real time, so the
+            // whole request is made here (milliseconds), the trailing sentence
+            // silence is trimmed, and the finished audio is handed to the
+            // render block at once. Streaming chunk by chunk only delayed the
+            // first render and kept the 380 ms tail of a sentence-end pause.
+            let c = AudioCollector()
             _ = synth.render(rewrite.ssml, ssml: true, sampleRate: Int(asbdRate),
-                             wideband: settings.wideband, collection: collector)
+                             wideband: settings.wideband, collection: c)
             // A document Clarus refuses is not an error there: it returns
             // success, makes a few hundred samples of silence (the tail of an
             // utterance with nothing in it) and delivers no marks. So a
             // document with words that delivers no marks was refused.
-            let refused = collector.status != CLARUS_OK || produced == 0
-                || (!rewrite.words.isEmpty && collector.marks.isEmpty)
-            if refused && stream.isLive(currentGen) {
-                // Drop whatever came before (some may already have been handed
-                // over) and speak the plain text instead.
-                VoiceLog.log("request: SSML refused (\(String(cString: clarus_status_string(collector.status)))), plain text used")
-                produced = 0
-                currentGen = stream.begin()
-                let plainCollector = AudioCollector()
-                plainCollector.sink = collector.sink
+            let refused = c.status != CLARUS_OK || c.samples.isEmpty
+                || (!rewrite.words.isEmpty && c.marks.isEmpty)
+            if refused {
+                refusedStatus = c.status
+                usedPlain = true
+                let p = AudioCollector()
                 _ = synth.render(plain, ssml: false, sampleRate: Int(asbdRate),
-                                 wideband: settings.wideband, collection: plainCollector)
+                                 wideband: settings.wideband, collection: p)
+                samples = ClarusSynthesizer.trimTrailingSilence(p.samples, sampleRate: asbdRate)
             } else {
-                markers = WordMarkers.build(marks: collector.marks, words: rewrite.words)
+                samples = ClarusSynthesizer.trimTrailingSilence(c.samples, sampleRate: asbdRate)
+                collected = c.marks
+                markers = WordMarkers.build(marks: collected, words: rewrite.words)
             }
         }
-        stream.finish(currentGen)
+        if !samples.isEmpty, stream.isLive(gen) {
+            samples.withUnsafeBufferPointer { buf in
+                _ = stream.append(gen, buf.baseAddress!, buf.count)
+            }
+        }
+        stream.finish(gen)
 
         if !markers.isEmpty, let deliver = speechSynthesisOutputMetadataBlock {
             deliver(markers, request)
         }
-        VoiceLog.log("request voice=\(info.identifier) rate=\(rate) (\(Int(percent))% \(source)) "
-                     + "samples=\(produced) markers=\(markers.count) dict=\(appliedDictionary.count) "
-                     + "hz=\(Int(asbdRate))\n\(ssml)")
+        let ms = Double(DispatchTime.now().uptimeNanoseconds - started) / 1_000_000.0
+        if usedPlain {
+            VoiceLog.log("request: SSML refused (\(String(cString: clarus_status_string(refusedStatus)))), plain text used")
+        }
+        VoiceLog.log(String(format: "request voice=%@ rate=%d (%.0f%% %@) samples=%d (%.0f ms) "
+                            + "synth=%.1fms markers=%d dict=%d hz=%d",
+                            info.identifier, rate, percent, source, samples.count,
+                            Double(samples.count) / asbdRate * 1000.0, ms,
+                            markers.count, appliedDictionary.count, Int(asbdRate)) + "\n\(ssml)")
     }
 
     public override func cancelSpeechRequest() {
