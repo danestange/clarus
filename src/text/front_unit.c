@@ -601,16 +601,25 @@ static int close_break(clarus_front *fe, fr_run *res)
         wchars = (int32_t)res->closing_c_start;       /* the white space before it goes to the word */
         fe->word[fe->ev[last_word_ev].idx].chars = wchars;
     }
-    if (fe->nev > last_word_ev + 1 && fe->ev[fe->nev - 1].type == FR_EV_BREAK &&
-        (ending_kind(fe->brk[fe->ev[fe->nev - 1].idx].kind) ||
-         (res->close == CLARUS_CLOSE_COMMIT && fe->brk[fe->ev[fe->nev - 1].idx].kind == CLARUS_BK_ANNOT))) {
-        fr_break *lb = &fe->brk[fe->ev[fe->nev - 1].idx];
+    if (fe->nev > last_word_ev + 1) {
+        /* The break that closed the sentence: whatever stands after it in the events is marks and
+           other control items taken by take_tail (a mark right after the punctuation), which are
+           not breaks and must not hide it (they would get a second sentence pause appended). */
+        uint32_t be = fe->nev - 1;
 
-        if (res->close == CLARUS_CLOSE_SENTENCE && lb->kind == CLARUS_BK_SEMICOLON)
-            res->close = CLARUS_CLOSE_SEMICOLON;
-        if (res->close == CLARUS_CLOSE_SETTING && wchars != CLARUS_NO_CHARS && lb->chars == CLARUS_NO_CHARS)
-            lb->chars = wchars;
-        return 0;
+        while (be > last_word_ev && fe->ev[be].type == FR_EV_CTL)
+            be--;
+        if (be > last_word_ev && fe->ev[be].type == FR_EV_BREAK &&
+            (ending_kind(fe->brk[fe->ev[be].idx].kind) ||
+             (res->close == CLARUS_CLOSE_COMMIT && fe->brk[fe->ev[be].idx].kind == CLARUS_BK_ANNOT))) {
+            fr_break *lb = &fe->brk[fe->ev[be].idx];
+
+            if (res->close == CLARUS_CLOSE_SENTENCE && lb->kind == CLARUS_BK_SEMICOLON)
+                res->close = CLARUS_CLOSE_SEMICOLON;
+            if (res->close == CLARUS_CLOSE_SETTING && wchars != CLARUS_NO_CHARS && lb->chars == CLARUS_NO_CHARS)
+                lb->chars = wchars;
+            return 0;
+        }
     }
     switch (res->close) {
     case CLARUS_CLOSE_SETTING: kind = fe->ts_pause_mode >= 1 ? CLARUS_BK_MODE : CLARUS_BK_SETTING; break;
