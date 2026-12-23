@@ -106,8 +106,9 @@ the voice list (64 checks).
   serial queue. Clarus runs at about 200× real time (1–3 ms for a VoiceOver
   phrase), so the worker renders the whole request, trims the trailing
   sentence silence (a period ends in ~380 ms of exact zeros; VoiceOver waits
-  for the audio before starting its hint delay and the next item, so 10 ms of
-  tail is kept and the rest dropped), and hands the finished buffer to
+  for the audio before starting its hint delay and the next item, so a short
+  tail is kept — 60 ms at pause length 100%, scaled with the setting, 30 ms
+  at 50% — and the rest dropped), and hands the finished buffer to
   `RenderStream` at once for the real-time `internalRenderBlock` to drain.
   `RenderStream` is bounded at 10 s of audio and generation-numbered: a new
   request or `cancelSpeechRequest` bumps the generation and stops the engine
