@@ -318,6 +318,14 @@ For a Visual Studio build of the optional x64 ECI driver, see [Clarus ECI for NV
 
 On Linux, run `python3 addon/linda/build.py` to package the [Linda driver](addon/linda/README.md) with its ECI library and data notices.
 
+## macOS and iOS System Voices
+
+`apple/` makes Clarus a system voice on macOS 13+ and iOS 16+: an `AVSpeechSynthesisProviderAudioUnit` extension that registers all 120 voices for VoiceOver, Spoken Content, `say` and every app using `AVSpeechSynthesizer`. It carries the Swift wrapper over the C API (`apple/Sources/ClarusKit/`), the extension (`apple/Sources/Voice/`: SSML rewriting, streaming, word markers for Braille and the VoiceOver cursor), the SwiftUI host app with settings and a pronunciation dictionary editor (`apple/Sources/App/`), a script that builds `Clarus.app` without Xcode (`apple/scripts/build-mac.sh`), a Zig-built `Clarus.xcframework` for macOS/iOS device/simulator (`apple/scripts/build-xcframework.sh`), an XcodeGen project, and tests (`apple/scripts/test-mac.sh`). See [apple/README.md](apple/README.md).
+
+## Android TTS Engine
+
+`android/` makes Clarus an Android text-to-speech engine for TalkBack and any app using `android.speech.TextToSpeech`: a `TextToSpeechService` with a JNI bridge that streams Clarus from a worker thread into a bounded ring buffer, the same 120 voices and the same rate curve as the Apple voices, per-voice profiles, a pronunciation dictionary editor, TtsSpan handling and direct-boot awareness. It builds without Gradle from the Android SDK/NDK and a JDK (`python3 android/build.py`). See [android/README.md](android/README.md).
+
 ## Repository Layout
 
 - **`include/`:** The public C header (`clarus.h`) and the deprecated ECI header (`eci.h`).
@@ -326,6 +334,8 @@ On Linux, run `python3 addon/linda/build.py` to package the [Linda driver](addon
 - **`cli/`:** The command-line tool (`clarus.c`), using only `include/clarus.h`; `cli/eci/` holds the ECI programs (`clarus-events.c`, `claruscommon.h`) built with `-Deci`.
 - **`speechd/`:** Speech Dispatcher output module (`sd_clarus.c`) and a commented sample of its settings (`clarus.conf`).
 - **`nvda/`:** The NVDA add-on: its synthesizer driver (`addon/synthDrivers/clarus/`), and its manifest (`manifest.ini.in`).
+- **`apple/`:** The macOS and iOS system voices: Swift wrapper (`Sources/ClarusKit/`), `AVSpeechSynthesisProvider` extension (`Sources/Voice/`), host app (`Sources/App/`), entitlements, XcodeGen project, build/test scripts (`apple/README.md`).
+- **`android/`:** The Android TTS engine: Java service (`java/com/clarus/tts/`), JNI bridge (`native/clarus_jni.c`), resources and manifest, build script (`android/README.md`).
 - **`port/`:** Platform backends: Windows (`port/win32/`), UEFI firmware (`port/uefi/`), and the Linux kernel (`port/linux-kernel/`: the C library's headers mapped onto the kernel's, the lock, the scratch-stack slot, the self-test module, the Speakup synthesizer `speakup_clarus` with its install tools, and their QEMU tests).
 - **`packaging/`:** The Linux package's installer (`install.zig`), the tests of the Linux package, and the documentation of the packages (`README`, `WINDOWS.md`, `LINUX.md`).
 - **`.github/workflows/`:** The nightly build and release (`nightly.yml`).
@@ -352,6 +362,8 @@ On Linux, run `python3 addon/linda/build.py` to package the [Linda driver](addon
 - [docs/NOTATION.md](docs/NOTATION.md) — Pronunciation annotation and report syntax.
 - [packaging/WINDOWS.md](packaging/WINDOWS.md) — Windows builds (`clarus.dll` and `clarus.exe`, x86, x64 and ARM64).
 - [packaging/LINUX.md](packaging/LINUX.md) — The Linux packages (x86-64 and ARM64, glibc 2.28 or later), their installer and the Speech Dispatcher module.
+- [apple/README.md](apple/README.md) — macOS and iOS system voices: building without Xcode, the extension's SSML/rate/marker handling, the Xcode project, and the iPhone steps.
+- [android/README.md](android/README.md) — The Android TTS engine: building the APK, the service, settings, dictionary and verified behaviour.
 - [packaging/README](packaging/README) — The packages, the notices they carry, and the nightly release.
 
 ## Licence and Trademarks
