@@ -58,11 +58,16 @@ swiftc $SWIFTFLAGS $CFLAGS \
   "$HERE/Sources/App/ClarusApp.swift" \
   "$HERE/Sources/App/ContentView.swift" \
   "$HERE/Sources/App/DictionaryView.swift" \
+  "$HERE/Sources/App/AboutView.swift" \
   -framework SwiftUI -framework AVFoundation -framework Foundation \
   -L "$ROOT/zig-out/lib" -lclarus-static \
   -o "$APP/Contents/MacOS/Clarus"
 
 cp "$HERE/Sources/App/Info-macOS.plist" "$APP/Contents/Info.plist"
+
+# The MIT licence and the third-party notices, shown in the app's About tab.
+cp "$ROOT/LICENSE" "$APP/Contents/Resources/LICENSE"
+cp "$ROOT/NOTICE" "$APP/Contents/Resources/NOTICE"
 
 echo "==> icon"
 ICONSET="$BUILD/AppIcon.iconset"

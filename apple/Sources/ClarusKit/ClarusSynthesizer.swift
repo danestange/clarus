@@ -69,6 +69,11 @@ public final class ClarusSynthesizer {
         if let e = engine { clarus_engine_free(e) }
     }
 
+    /// The version of the Clarus library that is loaded, e.g. "1.0.0".
+    public static var engineVersion: String {
+        String(cString: clarus_version_string())
+    }
+
     // MARK: - Languages and voices
 
     /// Every language this build has, in the library's order.
