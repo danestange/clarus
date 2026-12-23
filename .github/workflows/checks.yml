@@ -1,0 +1,102 @@
+# Checks on every push to main and every pull request: the engine's tests on Linux, the Apple
+# port on a macOS runner (ClarusKit tests, Clarus.app without Xcode, the xcframework, and the
+# Xcode project built unsigned for macOS and iOS), and the Android APK built from the SDK and
+# NDK on Linux. The nightly release workflow builds and publishes the packages.
+name: checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  ZIG_VERSION: 0.17.1
+
+jobs:
+  engine:
+    name: Engine (Linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Zig
+        run: |
+          curl -sSfL "https://ziglang.org/download/$ZIG_VERSION/zig-x86_64-linux-$ZIG_VERSION.tar.xz" | tar -xJ
+          echo "$PWD/zig-x86_64-linux-$ZIG_VERSION" >> "$GITHUB_PATH"
+      - name: Every test, warnings are errors
+        run: zig build test -Dwerror
+      - name: Static library alone (the step the Apple and Android ports build with)
+        run: zig build static -Doptimize=ReleaseFast
+
+  apple:
+    name: Apple (macOS runner with Xcode)
+    runs-on: macos-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Zig
+        run: |
+          arch=$(uname -m)
+          [ "$arch" = arm64 ] || arch=x86_64
+          curl -sSfL "https://ziglang.org/download/$ZIG_VERSION/zig-$arch-macos-$ZIG_VERSION.tar.xz" | tar -xJ
+          echo "$PWD/zig-$arch-macos-$ZIG_VERSION" >> "$GITHUB_PATH"
+      - name: XcodeGen
+        run: brew install xcodegen
+      - name: ClarusKit tests (SSML rewrite, rate, rendering, markers, dictionary, settings)
+        run: apple/scripts/test-mac.sh
+      - name: Engine libraries for macOS, iOS device and the iOS simulator
+        run: apple/scripts/build-xcframework.sh
+      - name: Clarus.app without Xcode
+        run: apple/scripts/build-mac.sh
+      - name: Xcode project builds Clarus-macOS and Clarus-iOS, unsigned
+        run: apple/scripts/build-xcode.sh
+
+  android:
+    name: Android (Linux, SDK + NDK)
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      ANDROID_HOME: ${{ runner.temp }}/android-sdk
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Zig
+        run: |
+          curl -sSfL "https://ziglang.org/download/$ZIG_VERSION/zig-x86_64-linux-$ZIG_VERSION.tar.xz" | tar -xJ
+          echo "$PWD/zig-x86_64-linux-$ZIG_VERSION" >> "$GITHUB_PATH"
+      - name: JDK (the image normally has one already)
+        run: |
+          command -v javac >/dev/null || {
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq openjdk-17-jdk-headless
+          }
+      - name: Android SDK, build-tools and NDK
+        run: |
+          mkdir -p "$ANDROID_HOME/cmdline-tools"
+          curl -sSfL -o "$RUNNER_TEMP/cmdline-tools.zip" \
+            "https://dl.google.com/android/repository/commandlinetools-linux-13114758_latest.zip"
+          unzip -q "$RUNNER_TEMP/cmdline-tools.zip" -d "$ANDROID_HOME/cmdline-tools"
+          mv "$ANDROID_HOME/cmdline-tools/cmdline-tools" "$ANDROID_HOME/cmdline-tools/latest"
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
+            "platform-tools" "platforms;android-35" "build-tools;35.0.1" "ndk;27.2.12479018" >/dev/null
+      - name: APK (arm64-v8a, armeabi-v7a, x86_64)
+        run: python3 android/build.py --jobs 4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: clarus-android-apk
+          path: dist/clarus-android.apk
+          if-no-files-found: error
