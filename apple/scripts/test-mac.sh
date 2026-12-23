@@ -26,13 +26,14 @@ swiftc -O -target "$ARCH-apple-macos$MINVER" -sdk "$SDK" -module-name ClarusAppl
   -Xcc -I"$ROOT/include" -import-objc-header "$HERE/Sources/ClarusKit/ClarusBridging.h" \
   "$HERE/Sources/ClarusKit/ClarusSynthesizer.swift" \
   "$HERE/Sources/ClarusKit/ClarusSettings.swift" \
+  "$HERE/Sources/ClarusKit/ClarusSharedKeychain.swift" \
   "$HERE/Sources/ClarusKit/ClarusDictionary.swift" \
   "$HERE/Sources/ClarusKit/SpeechRate.swift" \
   "$HERE/Sources/ClarusKit/RateMemory.swift" \
   "$HERE/Sources/ClarusKit/SSMLRewrite.swift" \
   "$HERE/Sources/ClarusKit/WordMarkers.swift" \
   "$HERE/Tests/main.swift" \
-  -framework AVFoundation -framework Foundation \
+  -framework AVFoundation -framework Foundation -framework Security \
   -L "$ROOT/zig-out/lib" -lclarus-static \
   -o "$OUT"
 

@@ -90,9 +90,8 @@ public enum ClarusSettings {
     }
 
     /// Whether the App Group container is there and writable. False on an iPhone sideloaded
-    /// with a free Apple ID, which gets no App Group: the extension then offers pause presets
-    /// as voices instead of reading the app's slider.
-    public static let sharedAvailable: Bool = {
+    /// with a free Apple ID, which gets no App Group.
+    public static let appGroupWritable: Bool = {
         guard let dir = containerURL else { return false }
         let probe = dir.appendingPathComponent(".clarus-write-probe-\(UUID().uuidString)")
         do {
@@ -104,27 +103,38 @@ public enum ClarusSettings {
         }
     }()
 
+    /// Whether settings can reach the voice extension: the App Group folder, or a shared
+    /// keychain item on a free-Apple-ID build. False means the extension offers pause presets
+    /// as voices instead of reading the app's slider.
+    public static var sharedAvailable: Bool { appGroupWritable || ClarusSharedKeychain.available }
+
     public static func load() -> Values {
-        guard let url = fileURL, let data = try? Data(contentsOf: url),
-              let v = try? JSONDecoder().decode(Values.self, from: data) else {
-            return Values()
+        if let url = fileURL, let data = try? Data(contentsOf: url),
+           let v = try? JSONDecoder().decode(Values.self, from: data) {
+            return v
         }
-        return v
+        if let data = ClarusSharedKeychain.read("settings"),
+           let v = try? JSONDecoder().decode(Values.self, from: data) {
+            return v
+        }
+        return Values()
     }
 
-    /// Writes the settings; true if they reached disk. False means the app has no writable
-    /// App Group container (an ad-hoc signed build on macOS cannot write it).
+    /// Writes the settings; true if they reached storage. False means the app has neither the
+    /// App Group container nor the shared keychain item (an ad-hoc macOS build or a free Apple ID).
     @discardableResult
     public static func save(_ v: Values) -> Bool {
-        guard let url = fileURL else { return false }
-        do {
-            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(),
-                                                    withIntermediateDirectories: true)
-            try JSONEncoder().encode(v).write(to: url, options: .atomic)
-            return true
-        } catch {
-            NSLog("ClarusSettings: save to %@ failed: %@", url.path, String(describing: error))
-            return false
+        guard let data = try? JSONEncoder().encode(v) else { return false }
+        if appGroupWritable, let url = fileURL {
+            do {
+                try FileManager.default.createDirectory(at: url.deletingLastPathComponent(),
+                                                        withIntermediateDirectories: true)
+                try data.write(to: url, options: .atomic)
+                return true
+            } catch {
+                NSLog("ClarusSettings: save to %@ failed: %@", url.path, String(describing: error))
+            }
         }
+        return ClarusSharedKeychain.write("settings", data)
     }
 }
