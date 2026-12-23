@@ -176,7 +176,10 @@ the voice list (64 checks).
     60 ms at 100%, 30 ms at 50%, 150 ms at 250%). On an iPhone with no App
     Group (free Apple ID) the extension cannot read these settings; it then
     offers each voice with **Fast pauses** (50%) and **Long pauses** (200%)
-    presets as extra voices);
+    presets as extra voices). Where the free profile's keychain wildcard allows it, the app
+    and the extension share settings and the dictionary through a keychain item instead
+    (`ClarusSharedKeychain`), and the slider works; the pause presets remain the fallback
+    when even that keychain group is unavailable);
   - the voice's parameters: pitch, inflection (pitch range), volume, head
     size, roughness, breathiness;
   - reading: expand abbreviations, read four-digit years as years, built-in

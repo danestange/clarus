@@ -18,16 +18,24 @@ public enum ClarusDictionaryStore {
 
     /// The whole dictionary: language tag -> word -> what to say.
     public static func load() -> [String: [String: String]] {
-        guard let url = fileURL, let data = try? Data(contentsOf: url),
-              let d = try? JSONDecoder().decode([String: [String: String]].self, from: data) else {
-            return [:]
+        if let url = fileURL, let data = try? Data(contentsOf: url),
+           let d = try? JSONDecoder().decode([String: [String: String]].self, from: data) {
+            return d
         }
-        return d
+        if let data = ClarusSharedKeychain.read("dictionary"),
+           let d = try? JSONDecoder().decode([String: [String: String]].self, from: data) {
+            return d
+        }
+        return [:]
     }
 
     public static func save(_ dictionary: [String: [String: String]]) {
-        guard let url = fileURL, let data = try? JSONEncoder().encode(dictionary) else { return }
-        try? data.write(to: url, options: .atomic)
+        guard let data = try? JSONEncoder().encode(dictionary) else { return }
+        if ClarusSettings.appGroupWritable, let url = fileURL {
+            try? data.write(to: url, options: .atomic)
+            return
+        }
+        ClarusSharedKeychain.write("dictionary", data)
     }
 
     public static func entries(for language: String) -> [String: String] {

@@ -1,0 +1,93 @@
+/*
+ * ClarusSharedKeychain.swift -- settings and dictionary storage when the App
+ * Group container is not available. A free Apple ID on iOS gets no App Group;
+ * its development provisioning profile's keychain-access-groups wildcard lets
+ * the app and its extension share a keychain item instead. All methods return
+ * false / nil when neither the profile nor the keychain group allows it.
+ */
+import Foundation
+import Security
+
+public enum ClarusSharedKeychain {
+    private static let service = "com.clarus.shared"
+
+    /// The team prefix from the embedded provisioning profile (ApplicationIdentifierPrefix or
+    /// TeamIdentifier), or nil where there is no profile (macOS, simulator).
+    static let teamPrefix: String? = {
+        var urls: [URL] = []
+        if let u = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision") {
+            urls.append(u)
+        }
+        let bundleURL = Bundle.main.bundleURL
+        if bundleURL.pathExtension == "appex" {
+            let app = bundleURL.deletingLastPathComponent().deletingLastPathComponent()
+            urls.append(app.appendingPathComponent("embedded.mobileprovision"))
+        }
+        for url in urls {
+            guard let data = try? Data(contentsOf: url),
+                  let text = String(data: data, encoding: .isoLatin1),
+                  let start = text.range(of: "<plist"),
+                  let end = text.range(of: "</plist>") else { continue }
+            let plistData = Data(text[start.lowerBound..<end.upperBound].utf8)
+            guard let plist = (try? PropertyListSerialization.propertyList(from: plistData,
+                                                                           format: nil)) as? [String: Any] else { continue }
+            if let a = plist["ApplicationIdentifierPrefix"] as? [String], let p = a.first { return p }
+            if let t = plist["TeamIdentifier"] as? [String], let p = t.first { return p }
+        }
+        return nil
+    }()
+
+    /// The app's own keychain group; an extension may use it when the development profile's
+    /// keychain-access-groups wildcard covers the team.
+    static let accessGroup: String? = {
+        guard let t = teamPrefix else { return nil }
+        return t + ".com.clarus.app"
+    }()
+
+    private static func baseQuery(_ account: String) -> [String: Any] {
+        var q: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account,
+        ]
+        if let g = accessGroup { q[kSecAttrAccessGroup as String] = g }
+        return q
+    }
+
+    public static func read(_ account: String) -> Data? {
+        var q = baseQuery(account)
+        q[kSecReturnData as String] = true
+        q[kSecMatchLimit as String] = kSecMatchLimitOne
+        var out: CFTypeRef?
+        return SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess ? out as? Data : nil
+    }
+
+    @discardableResult
+    public static func write(_ account: String, _ data: Data) -> Bool {
+        let base = baseQuery(account)
+        let attrs: [String: Any] = [kSecValueData as String: data]
+        let st = SecItemUpdate(base as CFDictionary, attrs as CFDictionary)
+        if st == errSecItemNotFound {
+            var add = base
+            add[kSecValueData as String] = data
+            return SecItemAdd(add as CFDictionary, nil) == errSecSuccess
+        }
+        return st == errSecSuccess
+    }
+
+    @discardableResult
+    public static func remove(_ account: String) -> Bool {
+        let st = SecItemDelete(baseQuery(account) as CFDictionary)
+        return st == errSecSuccess || st == errSecItemNotFound
+    }
+
+    /// True when a keychain item in the shared access group can be written and read back.
+    public static let available: Bool = {
+        guard accessGroup != nil else { return false }
+        let probe = ".clarus-probe-\(UUID().uuidString)"
+        guard write(probe, Data([1])) else { return false }
+        let ok = read(probe) != nil
+        remove(probe)
+        return ok
+    }()
+}
