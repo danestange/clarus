@@ -67,8 +67,6 @@ jobs:
     name: Android (Linux, SDK + NDK)
     runs-on: ubuntu-latest
     timeout-minutes: 90
-    env:
-      ANDROID_HOME: ${{ runner.temp }}/android-sdk
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -84,6 +82,8 @@ jobs:
             sudo apt-get install -y -qq openjdk-17-jdk-headless
           }
       - name: Android SDK, build-tools and NDK
+        env:
+          ANDROID_HOME: ${{ runner.temp }}/android-sdk
         run: |
           mkdir -p "$ANDROID_HOME/cmdline-tools"
           curl -sSfL -o "$RUNNER_TEMP/cmdline-tools.zip" \
@@ -94,6 +94,8 @@ jobs:
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
             "platform-tools" "platforms;android-35" "build-tools;35.0.1" "ndk;27.2.12479018" >/dev/null
       - name: APK (arm64-v8a, armeabi-v7a, x86_64)
+        env:
+          ANDROID_HOME: ${{ runner.temp }}/android-sdk
         run: python3 android/build.py --jobs 4
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
