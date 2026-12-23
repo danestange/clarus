@@ -97,6 +97,8 @@ struct ContentView: View {
             speakTab.tabItem { Text("Speak") }.tag(0)
             DictionaryView(languageTag: Self.allVoices[voiceIndex].languageTag)
                 .tabItem { Text("Dictionary") }.tag(1)
+            AboutView()
+                .tabItem { Text("About") }.tag(2)
         }
         .padding()
         .frame(minWidth: 560, minHeight: 640)

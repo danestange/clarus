@@ -45,6 +45,11 @@ targetTemplates:
         excludes: ["Info-macOS.plist", "Info-iOS.plist"]
       - path: Sources/ClarusKit
         excludes: ["ClarusBridging.h"]
+      # The app's About tab shows these two files from the repository root.
+      - path: ../LICENSE
+        buildPhase: resources
+      - path: ../NOTICE
+        buildPhase: resources
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.clarus.app
@@ -61,6 +66,11 @@ targetTemplates:
         excludes: ["Info-macOS.plist", "Info-iOS.plist"]
       - path: Sources/ClarusKit
         excludes: ["ClarusBridging.h"]
+      # The app's About tab shows these two files from the repository root.
+      - path: ../LICENSE
+        buildPhase: resources
+      - path: ../NOTICE
+        buildPhase: resources
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.clarus.app.voice
