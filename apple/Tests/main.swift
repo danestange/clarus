@@ -243,6 +243,10 @@ do {
         let quiet = [Float32](repeating: 0, count: 50)
         check(ClarusSynthesizer.trimTrailingSilence(quiet, sampleRate: 1000).count == 50,
               "all-silence utterance untouched", "")
+        var short = [Float32](repeating: 0.25, count: 500)
+        let padded = ClarusSynthesizer.trimTrailingSilence(short, sampleRate: 1000, keepSeconds: 0.060)
+        check(padded.count == 560, "a short tail is padded to the kept tail", "\(padded.count)")
+        short.removeAll()
     }
 
     var s = ClarusSettings.Values()

@@ -127,6 +127,7 @@ public final class ClarusAudioUnit: AVSpeechSynthesisProviderAudioUnit {
         // VoiceOver's SSML: rate percentages become Clarus words a minute,
         // dB volumes are dropped, a word mark is put before every word.
         let pauseFactor = Double(max(50, min(250, settings.pauseScale))) / 100.0
+        let tailSeconds = 0.060 * pauseFactor
         let rewrite = SSMLRewrite.rewrite(ssml, rateScale: settings.rateScale, pauseScale: pauseFactor)
         let (percent, source) = RateMemory.shared.percent(explicit: rewrite.ratePercent,
                                                           voice: voiceIdentifier)
@@ -171,7 +172,8 @@ public final class ClarusAudioUnit: AVSpeechSynthesisProviderAudioUnit {
                 let c = AudioCollector()
                 _ = synth.render("This is Clarus.", ssml: false, sampleRate: Int(asbdRate),
                                  wideband: settings.wideband, collection: c)
-                samples = ClarusSynthesizer.trimTrailingSilence(c.samples, sampleRate: asbdRate)
+                samples = ClarusSynthesizer.trimTrailingSilence(c.samples, sampleRate: asbdRate,
+                                                                keepSeconds: tailSeconds)
             } else {
                 samples = [Float32](repeating: 0, count: 220)
             }
@@ -196,9 +198,11 @@ public final class ClarusAudioUnit: AVSpeechSynthesisProviderAudioUnit {
                 let p = AudioCollector()
                 _ = synth.render(plain, ssml: false, sampleRate: Int(asbdRate),
                                  wideband: settings.wideband, collection: p)
-                samples = ClarusSynthesizer.trimTrailingSilence(p.samples, sampleRate: asbdRate)
+                samples = ClarusSynthesizer.trimTrailingSilence(p.samples, sampleRate: asbdRate,
+                                                                keepSeconds: tailSeconds)
             } else {
-                samples = ClarusSynthesizer.trimTrailingSilence(c.samples, sampleRate: asbdRate)
+                samples = ClarusSynthesizer.trimTrailingSilence(c.samples, sampleRate: asbdRate,
+                                                                keepSeconds: tailSeconds)
                 collected = c.marks
                 markers = WordMarkers.build(marks: collected, words: rewrite.words)
             }
