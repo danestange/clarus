@@ -46,8 +46,9 @@ public enum SSMLRewrite {
         public let words: [NSRange]
     }
 
-    /// `pauseScale` multiplies VoiceOver's own `<break time="...">` pauses (1.0 leaves them as sent:
-    /// its 60 ms and 250 ms gaps between the pieces of an item).
+    /// `pauseScale` multiplies VoiceOver's own `<break time="...">` pauses (1.0 keeps its 60 ms
+    /// and 250 ms gaps between the pieces of an item; breakCompensation below cancels the engine's
+    /// speed scaling of those pauses so the gap stays the same at every speaking rate).
     public static func rewrite(_ original: String, rateScale: Double = 1.0,
                                pauseScale: Double = 1.0) -> Result {
         let units = Array(original.utf16)
@@ -58,6 +59,9 @@ public enum SSMLRewrite {
         var ratePercent: Double?
         var volumeRatio = 1.0
         var words: [NSRange] = []
+        // Multiplies break times to undo the engine's speed scaling of pauses, which otherwise
+        // shrinks VoiceOver's 60/250 ms gaps to a few milliseconds at fast speaking rates.
+        var breakCompensation = 1.0
 
         func emit(_ s: String) { out.append(contentsOf: s.utf16) }
         func emitUnits(_ range: Range<Int>) { out.append(contentsOf: units[range]) }
@@ -83,7 +87,8 @@ public enum SSMLRewrite {
                     continue
                 }
 
-                if pauseScale != 1.0 && lower.hasPrefix("<break") && isBoundary(after: 6, in: lower) {
+                if (pauseScale != 1.0 || breakCompensation != 1.0)
+                    && lower.hasPrefix("<break") && isBoundary(after: 6, in: lower) {
                     let selfClosing = lower.hasSuffix("/>")
                     let dropLast = selfClosing ? 2 : 1
                     let innerStart = i + 6
@@ -94,7 +99,8 @@ public enum SSMLRewrite {
                     var attrs = parseAttributes(inner)
                     for k in attrs.indices where attrs[k].name.lowercased() == "time" {
                         if let ms = milliseconds(attrs[k].value) {
-                            attrs[k].value = String(format: "%.1fms", ms * pauseScale)
+                            attrs[k].value = String(format: "%.1fms",
+                                                    ms * pauseScale * breakCompensation)
                             scaled = true
                         }
                     }
@@ -124,6 +130,8 @@ public enum SSMLRewrite {
                             if let p = ratePercentValue(a.value) {
                                 if ratePercent == nil { ratePercent = p }
                                 let wpm = SpeechRate.wpm(forPercent: p, scale: rateScale)
+                                let r = SpeechRate.clarusRate(forWPM: Double(wpm))
+                                breakCompensation = 1.0 / SpeechRate.pauseFraction(forRate: r)
                                 kept.append(("rate", String(wpm)))
                             }
                             // an unreadable rate is dropped
