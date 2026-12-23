@@ -90,6 +90,7 @@ do {
     expectEqual(r.words.count, 3, "entity not split into letters")
 }
 
+
 do {
     let r = SSMLRewrite.rewrite("<speak><prosody volume=\"+6dB\" duration=\"2s\" contour=\"x\"><voice name=\"\">One.</voice></prosody></speak>")
     check(abs(r.volumeRatio - 2.0) < 0.05, "6 dB is about double", "\(r.volumeRatio)")
@@ -150,6 +151,32 @@ do {
           "words=\(r.words.count) marks=\(c.marks.count) samples=\(c.samples.count)")
     let plain = synth.render("hello there", ssml: false, sampleRate: 22050)
     check(plain.samples.count > 8000, "plain fallback speaks", "\(plain.samples.count)")
+}
+
+do {
+    // An apostrophe written as an entity stays inside its word: no mark between the halves,
+    // and the audio equals the same words written with a literal apostrophe.
+    let entity = SSMLRewrite.rewrite("<speak>don&apos;t stop &#39;now&#39; or don&#x2019;t</speak>")
+    let ns = "<speak>don&apos;t stop &#39;now&#39; or don&#x2019;t</speak>" as NSString
+    expectEqual(entity.words.count, 5, "entities inside words")
+    if entity.words.count == 5 {
+        expectEqual(ns.substring(with: entity.words[0]), "don&apos;t", "word 0 keeps its entity")
+        expectEqual(ns.substring(with: entity.words[2]), "&#39;now&#39;", "numeric entity word")
+        expectEqual(ns.substring(with: entity.words[4]), "don&#x2019;t", "hex entity word")
+    }
+    check(entity.ssml.contains("<mark name=\"w0\"/>don&apos;t"), "mark before the whole word", entity.ssml)
+    // Two fresh engines: a new utterance on an engine that has already spoken carries intonation.
+    func fresh() -> ClarusSynthesizer {
+        let e = ClarusSynthesizer(language: "en-US")
+        _ = e.setVoice(tag: "en-US", voiceId: "adult-male-1")
+        e.set(CLARUS_PARAM_RATE, 50)
+        return e
+    }
+    let a = fresh().render(entity.ssml, ssml: true, sampleRate: 22050)
+    let literal = SSMLRewrite.rewrite("<speak>don't stop 'now' or don\u{2019}t</speak>")
+    let b = fresh().render(literal.ssml, ssml: true, sampleRate: 22050)
+    check(a.samples.count == b.samples.count && !a.samples.isEmpty,
+          "entity text speaks as the literal text", "\(a.samples.count) vs \(b.samples.count)")
 }
 
 do {

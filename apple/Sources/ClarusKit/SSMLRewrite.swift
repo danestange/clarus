@@ -126,31 +126,29 @@ public enum SSMLRewrite {
                 continue
             }
 
-            // A text run, up to the next tag.
+            // A text run, up to the next tag. Words are found on decoded characters, so an
+            // entity inside a word ("don&apos;t", "&#39;tis", "don&#x2019;t") is part of the
+            // word and no <mark> is put inside it; the entity itself stays in the text for
+            // Clarus to decode.
             var k = i
             while k < n && units[k] != 0x3C { k += 1 }
             var p = i
             while p < k {
-                let u = units[p]
-                if u == 0x26 {    // '&' -- an entity is copied whole and never split
-                    var semi = p + 1
-                    while semi < k && semi - p <= 12 && units[semi] != 0x3B && units[semi] != 0x26 { semi += 1 }
-                    if semi < k && units[semi] == 0x3B {
-                        emitUnits(p..<(semi + 1))
-                        p = semi + 1
-                        continue
-                    }
-                }
-                if isWordUnit(u) {
+                let (c, len) = decodeChar(units, p, k)
+                if isWordScalar(c) {
                     let start = p
-                    while p < k && isWordUnit(units[p]) { p += 1 }
+                    p += len
+                    while p < k {
+                        let (c2, l2) = decodeChar(units, p, k)
+                        if isWordScalar(c2) { p += l2 } else { break }
+                    }
                     words.append(NSRange(location: start, length: p - start))
                     emit("<mark name=\"w\(words.count - 1)\"/>")
                     emitUnits(start..<p)
                     continue
                 }
-                out.append(u)
-                p += 1
+                emitUnits(p..<(p + len))
+                p += len
             }
             i = k
         }
@@ -170,15 +168,70 @@ public enum SSMLRewrite {
         return c == 0x20 || c == 0x09 || c == 0x0A || c == 0x0D || c == 0x2F || c == 0x3E
     }
 
-    static func isWordUnit(_ u: UInt16) -> Bool {
-        if u < 0x80 {
-            return (u >= 48 && u <= 57) || (u >= 65 && u <= 90) || (u >= 97 && u <= 122)
-                || u == 0x27 || u == 0x5F          // ' and _
+    /// One character at `p` of units[..<k]: an XML entity (named, decimal or hex) decoded to
+    /// its scalar, or the unit (a surrogate pair as one scalar). Returns the scalar (nil when
+    /// the value is not a valid scalar) and how many UTF-16 units it spans.
+    static func decodeChar(_ units: [UInt16], _ p: Int, _ k: Int) -> (Unicode.Scalar?, Int) {
+        let u = units[p]
+        if u == 0x26 {                                  // '&'
+            if p + 2 < k && units[p + 1] == 0x23 {      // numeric: &#NN; or &#xHH;
+                var q = p + 2
+                var hex = false
+                if q < k && (units[q] == 0x78 || units[q] == 0x58) { hex = true; q += 1 }
+                var value: UInt32 = 0
+                var digits = 0
+                while q < k && units[q] != 0x3B {
+                    let c = units[q]
+                    let d: UInt32
+                    if c >= 0x30 && c <= 0x39 { d = UInt32(c - 0x30) }
+                    else if hex && c >= 0x41 && c <= 0x46 { d = UInt32(c - 0x41 + 10) }
+                    else if hex && c >= 0x61 && c <= 0x66 { d = UInt32(c - 0x61 + 10) }
+                    else { return (Unicode.Scalar(0x26), 1) }
+                    value = value * (hex ? 16 : 10) + d
+                    if value > 0x10FFFF { return (Unicode.Scalar(0x26), 1) }
+                    digits += 1
+                    q += 1
+                }
+                if q < k && units[q] == 0x3B && digits > 0, let s = Unicode.Scalar(value) {
+                    return (s, q - p + 1)
+                }
+                return (Unicode.Scalar(0x26), 1)
+            }
+            // named: &apos; &amp; &quot; ... (short, alphanumeric, ends with ';')
+            var semi = p + 1
+            while semi < k && semi - p <= 12 && units[semi] != 0x3B && units[semi] != 0x26 { semi += 1 }
+            if semi < k && units[semi] == 0x3B {
+                let name = String(decoding: units[(p + 1)..<semi], as: UTF16.self)
+                let named: [String: Unicode.Scalar] = [
+                    "apos": "'", "quot": "\"", "amp": "&", "lt": "<", "gt": ">",
+                    "nbsp": "\u{00A0}", "rsquo": "\u{2019}", "lsquo": "\u{2018}",
+                    "rdquo": "\u{201D}", "ldquo": "\u{201C}", "hellip": "\u{2026}",
+                    "mdash": "\u{2014}", "ndash": "\u{2013}"
+                ]
+                if let s = named[name] { return (s, semi - p + 1) }
+            }
+            return (Unicode.Scalar(0x26), 1)
         }
-        if u == 0x2019 { return true }             // right single quotation mark
-        guard let scalar = Unicode.Scalar(u) else { return false }
-        return CharacterSet.alphanumerics.contains(scalar)
-            || CharacterSet.nonBaseCharacters.contains(scalar)
+        if u >= 0xD800 && u <= 0xDBFF && p + 1 < k {
+            let lo = units[p + 1]
+            if lo >= 0xDC00 && lo <= 0xDFFF {
+                let cp = 0x10000 + ((UInt32(u - 0xD800) << 10) | UInt32(lo - 0xDC00))
+                return (Unicode.Scalar(cp), 2)
+            }
+        }
+        return (Unicode.Scalar(u), 1)
+    }
+
+    static func isWordScalar(_ s: Unicode.Scalar?) -> Bool {
+        guard let s = s else { return false }
+        let v = s.value
+        if v < 0x80 {
+            return (v >= 48 && v <= 57) || (v >= 65 && v <= 90) || (v >= 97 && v <= 122)
+                || v == 0x27 || v == 0x5F          // ' and _
+        }
+        if v == 0x2019 || v == 0x2018 { return true }  // right/left single quotation mark
+        return CharacterSet.alphanumerics.contains(s)
+            || CharacterSet.nonBaseCharacters.contains(s)
     }
 
     /// Attributes of a tag's inner text: name="value" or name='value'.
