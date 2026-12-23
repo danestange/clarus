@@ -144,6 +144,11 @@ public class SettingsActivity extends Activity {
         addHeader("Output");
         addSampleRate();
         addCheck("Wideband (adds the band above 5.5 kHz at rates above 11025 Hz)", "wideband", true);
+
+        Button about = new Button(this);
+        about.setText("About Clarus...");
+        about.setOnClickListener(v -> startActivity(new Intent(this, AboutActivity.class)));
+        root.addView(about);
     }
 
     @Override

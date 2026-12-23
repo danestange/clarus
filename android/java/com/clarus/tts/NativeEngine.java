@@ -31,6 +31,9 @@ final class NativeEngine {
 
     static native String nativePhonemize(long h, String text);
 
+    /** The Clarus engine's version, e.g. "1.0.0". */
+    static native String nativeVersion();
+
     /** Builds the resampler tables for a sample rate ahead of time (speaks silence). */
     static native void nativeWarm(long h, int sampleRate, int wideband);
 

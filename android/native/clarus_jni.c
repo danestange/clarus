@@ -473,3 +473,10 @@ Java_com_clarus_tts_NativeEngine_nativeWarm(JNIEnv *env, jclass cls, jlong h,
     pthread_mutex_unlock(&e->lock);
     LOGI("warm hz=%d wideband=%d done", sample_rate, wideband);
 }
+
+JNIEXPORT jstring JNICALL
+Java_com_clarus_tts_NativeEngine_nativeVersion(JNIEnv *env, jclass cls)
+{
+    (void)cls;
+    return (*env)->NewStringUTF(env, clarus_version_string());
+}
