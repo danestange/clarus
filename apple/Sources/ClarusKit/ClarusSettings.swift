@@ -1,0 +1,102 @@
+/*
+ * ClarusSettings -- the settings the host app writes and the speech extension
+ * reads, as one JSON file in a shared App Group container.
+ *
+ * A file, not UserDefaults(suiteName:), because cfprefsd is not reliable about
+ * flushing group defaults across processes (the lesson from DECTalkApple).
+ *
+ * Voice parameters are -1 when the chosen voice's own value is used (every
+ * Clarus voice has its own pitch, range, roughness, breathiness, head size,
+ * volume and rate); everything else is the engine's documented default.
+ */
+import Foundation
+
+public enum ClarusSettings {
+
+    // On macOS a Team-ID-prefixed group is granted to any app signed by the
+    // team; iOS requires the "group." form. Change both to your own group.
+    #if os(macOS)
+    public static let appGroup = "88Z55GZ4J2.group.com.clarus.app"
+    #else
+    public static let appGroup = "group.com.clarus.app"
+    #endif
+
+    /// Output sample rates Clarus makes (hertz); 22050 is the default here.
+    public static let sampleRates = [8000, 11025, 16000, 22050, 32000, 44100, 48000]
+
+    public struct Values: Codable, Equatable {
+        // Speaking
+        public var rateScale: Double = 1.0      // multiplies the system's own rate
+        public var clarity: Int32 = 0           // 0 natural, 1 crisp consonants, 2 full clarity
+
+        // The eight voice parameters; -1 means the voice's own value.
+        public var pitch: Int32 = -1
+        public var inflection: Int32 = -1       // CLARUS_PARAM_PITCH_RANGE
+        public var volume: Int32 = -1
+        public var headSize: Int32 = -1
+        public var roughness: Int32 = -1
+        public var breathiness: Int32 = -1
+
+        // Reading
+        public var abbreviations: Bool = false  // expand the abbreviation table
+        public var readYears: Bool = true       // "1984" as nineteen eighty-four
+        public var builtinDictionary: Bool = true
+
+        // Output
+        public var sampleRate: Int = 22050
+        public var wideband: Bool = true        // above 11025 Hz: add the top band
+
+        public init() {}
+
+        // Missing keys take their defaults, so an older settings file still loads.
+        public init(from decoder: Decoder) throws {
+            let d = try decoder.container(keyedBy: CodingKeys.self)
+            let def = Values()
+            rateScale = try d.decodeIfPresent(Double.self, forKey: .rateScale) ?? def.rateScale
+            clarity = try d.decodeIfPresent(Int32.self, forKey: .clarity) ?? def.clarity
+            pitch = try d.decodeIfPresent(Int32.self, forKey: .pitch) ?? def.pitch
+            inflection = try d.decodeIfPresent(Int32.self, forKey: .inflection) ?? def.inflection
+            volume = try d.decodeIfPresent(Int32.self, forKey: .volume) ?? def.volume
+            headSize = try d.decodeIfPresent(Int32.self, forKey: .headSize) ?? def.headSize
+            roughness = try d.decodeIfPresent(Int32.self, forKey: .roughness) ?? def.roughness
+            breathiness = try d.decodeIfPresent(Int32.self, forKey: .breathiness) ?? def.breathiness
+            abbreviations = try d.decodeIfPresent(Bool.self, forKey: .abbreviations) ?? def.abbreviations
+            readYears = try d.decodeIfPresent(Bool.self, forKey: .readYears) ?? def.readYears
+            builtinDictionary = try d.decodeIfPresent(Bool.self, forKey: .builtinDictionary) ?? def.builtinDictionary
+            sampleRate = try d.decodeIfPresent(Int.self, forKey: .sampleRate) ?? def.sampleRate
+            wideband = try d.decodeIfPresent(Bool.self, forKey: .wideband) ?? def.wideband
+        }
+
+        /// The sample rate to use, falling back to 22050 for a value the engine
+        /// does not make.
+        public var effectiveSampleRate: Int {
+            ClarusSettings.sampleRates.contains(sampleRate) ? sampleRate : 22050
+        }
+    }
+
+    /// The App Group container, or the directory in $CLARUS_APP_GROUP_DIR
+    /// (for tests and command-line tools, which carry no entitlement).
+    public static var containerURL: URL? {
+        if let dir = ProcessInfo.processInfo.environment["CLARUS_APP_GROUP_DIR"], !dir.isEmpty {
+            return URL(fileURLWithPath: dir)
+        }
+        return FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroup)
+    }
+
+    public static var fileURL: URL? {
+        containerURL?.appendingPathComponent("clarus-settings.json")
+    }
+
+    public static func load() -> Values {
+        guard let url = fileURL, let data = try? Data(contentsOf: url),
+              let v = try? JSONDecoder().decode(Values.self, from: data) else {
+            return Values()
+        }
+        return v
+    }
+
+    public static func save(_ v: Values) {
+        guard let url = fileURL, let data = try? JSONEncoder().encode(v) else { return }
+        try? data.write(to: url, options: .atomic)
+    }
+}
