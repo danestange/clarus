@@ -97,40 +97,50 @@ def ensure_kernel_src():
 
 
 def parse_kbuild():
-    """Objects (relative paths without .o) and per-file include flags from Kbuild.clarus."""
-    text = (KS / "Kbuild.clarus").read_text()
-    objs, flags = [], {}
+    """Objects (relative paths without .o), per-file flags and the global -D defines from
+    Kbuild.clarus. The defines (CLARUS_POLISH, CLARUS_RULE_VM, ...) matter: the engine's sources
+    compile differently without them (without CLARUS_RULE_VM the language packs open nothing)."""
+    lines = (KS / "Kbuild.clarus").read_text().splitlines()
+    objs, flags, defines = [], {}, []
+    for i, line in enumerate(lines):
+        if line.startswith("CLARUS_CFLAGS"):
+            val = line.partition(":=")[2]
+            j = i
+            while lines[j].rstrip().endswith("\\") and j + 1 < len(lines):
+                j += 1
+                val += " " + lines[j].rstrip().rstrip("\\")
+            defines = [t for t in val.split() if t.startswith("-D")]
     in_objs = False
-    for line in text.splitlines():
+    for line in lines:
         if line.startswith("CLARUS_OBJS"):
             in_objs = True
             continue
         if in_objs:
-            if line.strip() == "":
-                in_objs = False
-                continue
             tok = line.strip().rstrip("\\").strip()
             if tok.startswith("$(CLARUS_PREFIX)"):
                 path = tok[len("$(CLARUS_PREFIX)"):]
                 if path.endswith(".o"):
                     objs.append(path[:-2])
-        elif line.startswith("CFLAGS_$(CLARUS_PREFIX)"):
+                continue
+            if tok == "":
+                in_objs = False
+                continue
+            in_objs = False
+        if line.startswith("CFLAGS_$(CLARUS_PREFIX)"):
             key, _, val = line.partition("+=")
             path = key[len("CFLAGS_$(CLARUS_PREFIX)"):].strip()
             if path.endswith(".o"):
                 path = path[:-2]
             val = val.replace("$(CLARUS_DIR)", str(KS))
-            incs = [a for a in val.split() if a.startswith("-I")]
-            flags[path] = incs
-        elif line.startswith("CFLAGS_$(CLARUS_PREFIX)") is False and line.startswith("CFLAGS_"):
-            pass
-    return objs, flags
+            flags[path] = [a for a in val.split() if a.startswith(("-I", "-D"))]
+    return objs, flags, defines
 
 
 def engine_sources():
     """The hosted (POSIX) engine's C sources: everything Kbuild.clarus lists except the kernel
-    port, plus the POSIX thread and low-address files from the repository."""
-    objs, flags = parse_kbuild()
+    port, plus the POSIX thread/dict-file/low-address files from the repository, and the global
+    defines."""
+    objs, flags, defines = parse_kbuild()
     sources = []
     for o in objs:
         if o.startswith("port/linux-kernel/"):
@@ -142,18 +152,18 @@ def engine_sources():
     #   src/text/dict_file.c                 (clarus_dict_load / clarus_dict_save on a libc FILE)
     for rel in ("src/base/thread.c", "src/base/low32.c", "src/text/dict_file.c"):
         sources.append((rel[:-2], ROOT / rel, posix_flags))
-    return sources
+    return sources, defines
 
 
-def build_native(abi, host, sources, jobs):
+def build_native(abi, host, sources, defines, jobs):
     triple = ABIS[abi]
     cc = host / f"{triple}{API}-clang"
     objdir = BUILD / "native" / abi
     shutil.rmtree(objdir, ignore_errors=True)
     objdir.mkdir(parents=True)
-    base = [str(cc), f"-target", f"{triple}{API}", "-fPIC", "-O2", "-ffp-contract=off",
-            "-fvisibility=hidden", "-std=gnu11", "-DCLARUS_POLISH",
-            "-I" + str(KS / "src"), "-I" + str(KS / "include")]
+    base = [str(cc), "-target", f"{triple}{API}", "-fPIC", "-O2", "-ffp-contract=off",
+            "-fvisibility=hidden", "-std=gnu11",
+            "-I" + str(KS / "src"), "-I" + str(KS / "include")] + defines
     tasks = []
     objs = []
     for rel, src, extra in sources:
@@ -201,13 +211,13 @@ def main():
                 "PATH": str(java_home / "bin") + os.pathsep + os.environ["PATH"]}
 
     # ---- native ----
-    sources = engine_sources()
-    print(f"==> building libclarus.so ({len(sources)} engine sources) for {args.abis}")
+    sources, defines = engine_sources()
+    print(f"==> building libclarus.so ({len(sources)} engine sources {defines}) for {args.abis}")
     libs = {}
     for abi in args.abis.split():
         if abi not in ABIS:
             raise SystemExit(f"unknown ABI {abi}")
-        libs[abi] = build_native(abi, host, sources, args.jobs)
+        libs[abi] = build_native(abi, host, sources, defines, args.jobs)
 
     # ---- resources ----
     print("==> resources (aapt2)")
