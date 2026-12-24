@@ -134,6 +134,8 @@ jobs:
               -C zig-out -czf zig-out/dist/clarus-kernel-src.tar.gz kernel-src
       - name: Linda add-on (${{ matrix.arch }})
         run: |
+          # `zig build test dist` does not install libeci; build the ECI library into zig-out/lib first.
+          zig build -Deci -Doptimize=ReleaseSmall -Dwerror -Dtarget=${{ matrix.arch }}-linux-gnu.2.28
           python3 addon/linda/build.py --lib zig-out/lib/libeci.so.1 --out zig-out/dist/linda
           cp zig-out/dist/linda/clarus-*.nvda-addon "zig-out/dist/clarus-nightly-linda-${{ matrix.arch }}.nvda-addon"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
