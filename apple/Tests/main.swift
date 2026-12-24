@@ -239,6 +239,10 @@ do {
         check(abs(f - 0.15) < 0.02, "pause fraction at rate 146 is 0.15", "\(f)")
         check(fastRewrite.ssml.contains(String(format: "%.1fms", 250.0 / f)),
               "break compensates the speed scaling", fastRewrite.ssml)
+        let noRate = "<speak>A<break time=\"250ms\"/>B</speak>"
+        let capped = SSMLRewrite.rewrite(noRate, rate: 146)
+        check(capped.ssml.contains(String(format: "%.1fms", 250.0 / f)),
+              "a document without prosody compensates for the caller's rate", capped.ssml)
     }
 
     // Trailing silence trimmed for VoiceOver: sentence-end zeros go, speech stays.
