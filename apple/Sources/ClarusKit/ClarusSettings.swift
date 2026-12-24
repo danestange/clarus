@@ -108,6 +108,17 @@ public enum ClarusSettings {
     /// as voices instead of reading the app's slider.
     public static var sharedAvailable: Bool { appGroupWritable || ClarusSharedKeychain.available }
 
+    /// Short description of how the app shares settings with the voice extension (for the app's
+    /// settings screen on iOS, where a free Apple ID has no App Group).
+    public static var sharedChannelDescription: String {
+        if appGroupWritable { return "App Group" }
+        if ClarusSharedKeychain.available { return "Keychain" }
+        if ClarusSharedKeychain.teamPrefix != nil {
+            return "not shared: keychain group \(ClarusSharedKeychain.accessGroup ?? "-") refused"
+        }
+        return "not shared: no team prefix (pause presets only)"
+    }
+
     public static func load() -> Values {
         if let url = fileURL, let data = try? Data(contentsOf: url),
            let v = try? JSONDecoder().decode(Values.self, from: data) {
