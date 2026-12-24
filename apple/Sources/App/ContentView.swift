@@ -74,9 +74,8 @@ struct ContentView: View {
     @State private var rateScale: Double = 1.0
     @State private var clarity: Double = 0
     @State private var pauseScale: Double = 100
-    @State private var nameRoleGapMs: Double = 60
-    @State private var groupGapMs: Double = 250
     @State private var sentenceGapMs: Double = 300
+    @State private var inlineBreakScale: Double = 100
     @State private var tailGapMs: Double = 300
     @State private var pitchDefault = true
     @State private var pitch: Double = 50
@@ -157,18 +156,14 @@ struct ContentView: View {
                     .font(.caption)
 
                 Divider()
-                Text("VoiceOver gaps (milliseconds)").font(.headline)
-                Slider(value: $nameRoleGapMs, in: 0...300, step: 5) { Text("Name to role gap") }
-                    .onChange(of: nameRoleGapMs) { _ in saveSettings() }
-                Text("Name to role gap: \(Int(nameRoleGapMs)) ms (for example Settings then button)")
-                    .font(.caption)
-                Slider(value: $groupGapMs, in: 0...800, step: 10) { Text("Group gap") }
-                    .onChange(of: groupGapMs) { _ in saveSettings() }
-                Text("Between groups gap: \(Int(groupGapMs)) ms (VoiceOver's 250 ms breaks)")
-                    .font(.caption)
-                Slider(value: $sentenceGapMs, in: 0...800, step: 10) { Text("Sentence gap") }
+                Text("VoiceOver gaps").font(.headline)
+                Slider(value: $sentenceGapMs, in: 0...800, step: 10) { Text("Phrase / item gap") }
                     .onChange(of: sentenceGapMs) { _ in saveSettings() }
-                Text("Sentence / phrase gap: \(Int(sentenceGapMs)) ms (between <s> phrases)")
+                Text("Phrase / item gap: \(Int(sentenceGapMs)) ms (between VoiceOver parts, including name to role)")
+                    .font(.caption)
+                Slider(value: $inlineBreakScale, in: 0...300, step: 10) { Text("Inline break scale") }
+                    .onChange(of: inlineBreakScale) { _ in saveSettings() }
+                Text("Inline break scale: \(Int(inlineBreakScale))% of VoiceOver's 100/200 ms breaks")
                     .font(.caption)
                 Slider(value: $tailGapMs, in: 0...800, step: 10) { Text("After-item gap") }
                     .onChange(of: tailGapMs) { _ in saveSettings() }
@@ -241,9 +236,8 @@ struct ContentView: View {
         rateScale = s.rateScale
         clarity = Double(s.clarity)
         pauseScale = Double(max(50, min(250, s.pauseScale)))
-        nameRoleGapMs = Double(max(0, min(300, s.nameRoleGapMs)))
-        groupGapMs = Double(max(0, min(800, s.groupGapMs)))
         sentenceGapMs = Double(max(0, min(800, s.sentenceGapMs)))
+        inlineBreakScale = Double(max(0, min(300, s.inlineBreakScale)))
         tailGapMs = Double(max(0, min(800, s.tailGapMs)))
         pitchDefault = s.pitch < 0
         if s.pitch >= 0 { pitch = Double(s.pitch) }
@@ -271,9 +265,8 @@ struct ContentView: View {
         s.rateScale = rateScale
         s.clarity = Int32(clarity)
         s.pauseScale = Int32(pauseScale)
-        s.nameRoleGapMs = Int32(nameRoleGapMs)
-        s.groupGapMs = Int32(groupGapMs)
         s.sentenceGapMs = Int32(sentenceGapMs)
+        s.inlineBreakScale = Int32(inlineBreakScale)
         s.tailGapMs = Int32(tailGapMs)
         s.pitch = pitchDefault ? -1 : Int32(pitch)
         s.inflection = inflectionDefault ? -1 : Int32(inflection)

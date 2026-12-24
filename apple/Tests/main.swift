@@ -273,10 +273,10 @@ do {
     // breaks scale with nameRoleMs, longer group breaks with groupMs.
     do {
         let doc = "<speak>button<break time=\"60.0ms\"/>Clarus<break time=\"250ms\"/>selected</speak>"
-        let slow = SSMLRewrite.rewrite(doc, gaps: .init(nameRoleMs: 120, groupMs: 500))
+        let slow = SSMLRewrite.rewrite(doc, gaps: .init(inlineBreakScale: 2.0))
         check(slow.ssml.contains("120.0ms") && slow.ssml.contains("500.0ms"),
               "breaks scale to the gap settings", slow.ssml)
-        let fast = SSMLRewrite.rewrite(doc, gaps: .init(nameRoleMs: 30, groupMs: 125))
+        let fast = SSMLRewrite.rewrite(doc, gaps: .init(inlineBreakScale: 0.5))
         check(fast.ssml.contains("30.0ms") && fast.ssml.contains("125.0ms"),
               "breaks shrink to the gap settings", fast.ssml)
         let same = SSMLRewrite.rewrite(doc)
@@ -284,8 +284,8 @@ do {
               "default leaves break lengths unchanged", same.ssml)
         check(same.words.count == 3, "break tags are not words", "\(same.words.count)")
         let twoHundred = SSMLRewrite.rewrite("<speak>A<break time=\"200ms\"/>B</speak>",
-                                             gaps: .init(groupMs: 500))
-        check(twoHundred.ssml.contains("400.0ms"), "200 ms break scales with the group gap",
+                                             gaps: .init(inlineBreakScale: 2.0))
+        check(twoHundred.ssml.contains("400.0ms"), "200 ms break scales inline break scale",
               twoHundred.ssml)
         // At VoiceOver 280% the engine keeps only 15% of a pause; the rewritten break is longer so
         // the gap survives the speed scaling.
@@ -344,9 +344,8 @@ do {
     var s = ClarusSettings.Values()
     s.rateScale = 1.25
     s.pauseScale = 175
-    s.nameRoleGapMs = 45
-    s.groupGapMs = 300
     s.sentenceGapMs = 400
+    s.inlineBreakScale = 150
     s.tailGapMs = 500
     s.pitch = 42
     s.inflection = 30
@@ -371,9 +370,8 @@ do {
     let migrated = ClarusSettings.load()
     check(migrated.rateScale == 0.8 && migrated.volume == 70 && migrated.pitch == -1
           && migrated.clarity == 0 && migrated.sampleRate == 22050 && migrated.readYears
-          && !migrated.loggingEnabled && migrated.nameRoleGapMs == 60
-          && migrated.groupGapMs == 250 && migrated.sentenceGapMs == 300
-          && migrated.tailGapMs == 300,
+          && !migrated.loggingEnabled && migrated.sentenceGapMs == 300
+          && migrated.inlineBreakScale == 100 && migrated.tailGapMs == 300,
           "old settings file loads with defaults for new keys", "\(migrated)")
 
     // Developer log: off means no writes; on writes a readable, cappable block; clear empties it.

@@ -44,12 +44,12 @@ public enum ClarusSettings {
         public var rateScale: Double = 1.0      // multiplies the system's own rate
         public var clarity: Int32 = 0           // 0 natural, 1 crisp consonants, 2 full clarity
         public var pauseScale: Int32 = 100      // 50..250 % of Clarus's own punctuation and phrase pauses
-        // VoiceOver gap lengths in milliseconds: name -> role (60 ms break), between groups
-        // (250 ms break, the 200 ms break scales with it), between sentence phrases (300 ms),
-        // and after each item before VoiceOver's next request (300 ms).
-        public var nameRoleGapMs: Int32 = 60
-        public var groupGapMs: Int32 = 250
+        // VoiceOver gap controls: the phrase/item gap between <s> parts (this includes an
+        // item's name and role, which iOS VoiceOver sends as separate sentences), the scale
+        // of inline <break> tags (100 keeps VoiceOver's 100/200 ms breaks), and the gap after
+        // each request before VoiceOver's next request.
         public var sentenceGapMs: Int32 = 300
+        public var inlineBreakScale: Int32 = 100
         public var tailGapMs: Int32 = 300
 
         // The eight voice parameters; -1 means the voice's own value.
@@ -81,9 +81,8 @@ public enum ClarusSettings {
             rateScale = try d.decodeIfPresent(Double.self, forKey: .rateScale) ?? def.rateScale
             clarity = try d.decodeIfPresent(Int32.self, forKey: .clarity) ?? def.clarity
             pauseScale = try d.decodeIfPresent(Int32.self, forKey: .pauseScale) ?? def.pauseScale
-            nameRoleGapMs = try d.decodeIfPresent(Int32.self, forKey: .nameRoleGapMs) ?? def.nameRoleGapMs
-            groupGapMs = try d.decodeIfPresent(Int32.self, forKey: .groupGapMs) ?? def.groupGapMs
             sentenceGapMs = try d.decodeIfPresent(Int32.self, forKey: .sentenceGapMs) ?? def.sentenceGapMs
+            inlineBreakScale = try d.decodeIfPresent(Int32.self, forKey: .inlineBreakScale) ?? def.inlineBreakScale
             tailGapMs = try d.decodeIfPresent(Int32.self, forKey: .tailGapMs) ?? def.tailGapMs
             pitch = try d.decodeIfPresent(Int32.self, forKey: .pitch) ?? def.pitch
             inflection = try d.decodeIfPresent(Int32.self, forKey: .inflection) ?? def.inflection
