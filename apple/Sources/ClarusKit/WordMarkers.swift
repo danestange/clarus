@@ -19,13 +19,22 @@ public enum WordMarkers {
         var out: [AVSpeechSynthesisMarker] = []
         out.reserveCapacity(marks.count)
         for m in marks {
-            guard m.name.hasPrefix("w"), let idx = Int(m.name.dropFirst()),
-                  idx >= 0, idx < words.count else { continue }
-            let marker = AVSpeechSynthesisMarker(
-                markerType: .word,
-                forTextRange: words[idx],
-                atByteSampleOffset: Int(m.offset &* UInt64(bytesPerSample)))
-            out.append(marker)
+            let byteOffset = Int(m.offset &* UInt64(bytesPerSample))
+            if m.name.hasPrefix("w"), let idx = Int(m.name.dropFirst()),
+               idx >= 0, idx < words.count {
+                let marker = AVSpeechSynthesisMarker(
+                    markerType: .word,
+                    forTextRange: words[idx],
+                    atByteSampleOffset: byteOffset)
+                out.append(marker)
+            } else if !m.name.isEmpty {
+                // A document's own <mark name="..."/> becomes a bookmark marker at the same
+                // sample offset, so hosts can act on the document's bookmarks.
+                if #available(macOS 14.0, iOS 17.0, *) {
+                    out.append(AVSpeechSynthesisMarker(bookmarkName: m.name,
+                                                       atByteSampleOffset: byteOffset))
+                }
+            }
         }
         return out
     }

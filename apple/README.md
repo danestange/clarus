@@ -159,9 +159,15 @@ the voice list, settings defaults and the shared developer log (86 checks).
     sentence gap (scaled by Pause length and compensated for the speaking rate);
     consecutive boundaries with no text between them fold to the longer pause,
     as TGSpeechBox does;
-  - `<say-as>` kinds Clarus does not know (VoiceOver's `time` and `url`) are
-    unwrapped so the document still speaks with its pauses and marks; the kinds
-    Clarus understands pass through;
+  - `<say-as interpret-as="characters">` becomes Clarus's `letters` (spelled);
+    kinds Clarus does not know (`time`, `url`) are unwrapped so the document
+    still speaks with its pauses and marks; the kinds Clarus understands pass
+    through;
+  - bidi marks/isolates, zero-width characters, soft hyphen and BOM are removed
+    and NBSP becomes a space;
+  - dropped tags leave a word boundary so words on either side never join;
+  - a document's own `<mark name="...">` is reported as a bookmark marker as well
+    as word markers;
   - `<break>`, `<mark>`, `<emphasis>`, `pitch`, `range`, `<lang xml:lang>` and
     `<voice name="">` pass through and Clarus handles them;
   - word boundaries are found on decoded characters, so an entity inside a

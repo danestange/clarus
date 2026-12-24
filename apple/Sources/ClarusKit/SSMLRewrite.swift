@@ -83,6 +83,32 @@ public enum SSMLRewrite {
             pendingPause = nil
             emit(String(format: "<break time=\"%.1fms\"/>", ms * breakCompensation))
         }
+        // Emits units with invisible formatting characters removed and NBSP as a space,
+        // while keeping entities such as &apos; in their original spelling.
+        func emitSanitizedUnits(_ range: Range<Int>) {
+            var p = range.lowerBound
+            while p < range.upperBound {
+                if units[p] == 0x26 {   // '&': copy the entity or literal ampersand as written
+                    let (_, len) = decodeChar(units, p, range.upperBound)
+                    emitUnits(p..<(p + len))
+                    p += len
+                    continue
+                }
+                let (c, len) = decodeChar(units, p, range.upperBound)
+                if let scalar = c, let replacement = Self.invisibleReplacement(scalar) {
+                    emit(replacement)
+                } else {
+                    emitUnits(p..<(p + len))
+                }
+                p += len
+            }
+        }
+        // When a tag is dropped, never join the words on either side of it.
+        func ensureBoundary(nextAt index: Int) {
+            let prev = String(decoding: out, as: UTF16.self).unicodeScalars.last
+            let next = index < n ? decodeChar(units, index, n).0 : nil
+            if isWordScalar(prev) && isWordScalar(next) { emit(" ") }
+        }
         // A phrase closed with </s> or </p> gets TGSpeechBox's 300 ms sentence gap at 100 %.
         let sentencePauseMs = 300.0 * pauseScale
         func isSentenceTag(_ lower: String, closing: Bool) -> Bool {
@@ -118,6 +144,7 @@ public enum SSMLRewrite {
                     flushPause()
                     if let drop = stack.popLast(), drop {
                         // dropped together with its opening tag
+                        ensureBoundary(nextAt: end)
                     } else {
                         emitUnits(i..<end)
                     }
@@ -141,14 +168,19 @@ public enum SSMLRewrite {
                 if lower.hasPrefix("</say-as") && isBoundary(after: 8, in: lower) {
                     let drop = sayAsStack.popLast() ?? false
                     flushPause()
-                    if !drop { emitUnits(i..<end) }
+                    if !drop {
+                        emitUnits(i..<end)
+                    } else {
+                        ensureBoundary(nextAt: end)
+                    }
                     i = end
                     continue
                 }
 
                 // Clarus refuses an unknown say-as kind outright (VoiceOver sends time and url,
-                // which make the whole document invalid). Unwrap those, keeping the text; pass
-                // the kinds Clarus understands.
+                // which make the whole document invalid), and has no "characters" kind: map it to
+                // "letters" so VoiceOver's spelling requests are spelled. Unwrap the rest, keeping
+                // the text and surrounding SSML; pass the kinds Clarus understands.
                 if lower.hasPrefix("<say-as") && isBoundary(after: 7, in: lower) {
                     let selfClosing = lower.hasSuffix("/>")
                     let dropLast = selfClosing ? 2 : 1
@@ -159,6 +191,22 @@ public enum SSMLRewrite {
                     let attrs = parseAttributes(inner)
                     let kind = attrs.first { $0.name.lowercased() == "interpret-as" }?
                         .value.lowercased() ?? ""
+                    if kind == "characters" || kind == "character" || kind == "char" {
+                        var mapped: [(name: String, value: String)] = []
+                        for a in attrs {
+                            if a.name.lowercased() == "interpret-as" {
+                                mapped.append((a.name, "letters"))
+                            } else {
+                                mapped.append(a)
+                            }
+                        }
+                        if !selfClosing { sayAsStack.append(false) }
+                        emit("<say-as")
+                        for a in mapped { emit(" \(a.name)=\"\(a.value)\"") }
+                        emit(selfClosing ? "/>" : ">")
+                        i = end
+                        continue
+                    }
                     let supported: Bool = {
                         switch kind {
                         case "letters", "digits", "vxml:digits", "cardinal", "vxml:number",
@@ -174,6 +222,9 @@ public enum SSMLRewrite {
                         emitUnits(i..<end)
                     } else if !selfClosing {
                         sayAsStack.append(true)
+                        ensureBoundary(nextAt: end)
+                    } else {
+                        ensureBoundary(nextAt: end)
                     }
                     i = end
                     continue
@@ -243,7 +294,10 @@ public enum SSMLRewrite {
                     }
                     attrs = kept
                     if attrs.isEmpty {
-                        if !selfClosing { stack.append(true) }
+                        if !selfClosing {
+                            stack.append(true)
+                            ensureBoundary(nextAt: end)
+                        }
                     } else {
                         if !selfClosing { stack.append(false) }
                         emit("<prosody")
@@ -276,16 +330,25 @@ public enum SSMLRewrite {
             var p = i
             while p < k {
                 let (c, len) = decodeChar(units, p, k)
+                if let scalar = c, let replacement = Self.invisibleReplacement(scalar) {
+                    emit(replacement)
+                    p += len
+                    continue
+                }
                 if isWordScalar(c) {
                     let start = p
                     p += len
                     while p < k {
                         let (c2, l2) = decodeChar(units, p, k)
+                        if let scalar = c2, Self.invisibleReplacement(scalar) == "" {
+                            p += l2
+                            continue
+                        }
                         if isWordScalar(c2) { p += l2 } else { break }
                     }
                     words.append(NSRange(location: start, length: p - start))
                     emit("<mark name=\"w\(words.count - 1)\"/>")
-                    emitUnits(start..<p)
+                    emitSanitizedUnits(start..<p)
                     continue
                 }
                 emitUnits(p..<(p + len))
@@ -362,6 +425,23 @@ public enum SSMLRewrite {
             }
         }
         return (Unicode.Scalar(u), 1)
+    }
+
+    /// Characters that carry no sound but can corrupt the reading (bidi marks and isolates
+    /// VoiceOver wraps values in, zero-width characters, soft hyphen, BOM): removed, except
+    /// a non-breaking space, which becomes an ordinary space.
+    static func invisibleReplacement(_ s: Unicode.Scalar) -> String? {
+        switch s.value {
+        case 0x00A0: return " "
+        case 0x00AD, 0x200B, 0x200C, 0x200D, 0x200E, 0x200F,
+             0x202A, 0x202B, 0x202C, 0x202D, 0x202E,
+             0x2060, 0x2061, 0x2062, 0x2063, 0x2064,
+             0x2066, 0x2067, 0x2068, 0x2069, 0xFEFF,
+             0xFE0E, 0xFE0F:
+            return ""
+        default:
+            return nil
+        }
     }
 
     static func isWordScalar(_ s: Unicode.Scalar?) -> Bool {
