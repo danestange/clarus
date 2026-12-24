@@ -28,16 +28,28 @@ command -v xcodegen >/dev/null 2>&1 || { echo "build-xcode.sh: install xcodegen 
 DERIVED="$HERE/build/xcode"
 mkdir -p "$DERIVED"
 
+# Never pipe xcodebuild straight to tail: in sh the pipeline succeeds when tail does, hiding a
+# failed build and leaving an empty .app for the IPA step.
+build_scheme() {
+    scheme=$1
+    dest=$2
+    log="$DERIVED/xcodebuild-$scheme.log"
+    echo "==> building $scheme (no signing)"
+    if ! xcodebuild -project "$HERE/Clarus.xcodeproj" -scheme "$scheme" -configuration Release \
+        -destination "$dest" -derivedDataPath "$DERIVED" \
+        CODE_SIGNING_ALLOWED=NO build > "$log" 2>&1; then
+        grep -E "error:|BUILD FAILED" "$log" | head -20
+        tail -20 "$log"
+        echo "build-xcode.sh: $scheme failed (full log: $log)" >&2
+        exit 1
+    fi
+    tail -3 "$log"
+}
+
 if [ "$WHICH" = "mac" ] || [ "$WHICH" = "both" ]; then
-    echo "==> building Clarus-macOS (no signing)"
-    xcodebuild -project "$HERE/Clarus.xcodeproj" -scheme Clarus-macOS -configuration Release \
-        -destination 'generic/platform=macOS' -derivedDataPath "$DERIVED" \
-        CODE_SIGNING_ALLOWED=NO build | tail -3
+    build_scheme Clarus-macOS 'generic/platform=macOS'
 fi
 if [ "$WHICH" = "ios" ] || [ "$WHICH" = "both" ]; then
-    echo "==> building Clarus-iOS (no signing)"
-    xcodebuild -project "$HERE/Clarus.xcodeproj" -scheme Clarus-iOS -configuration Release \
-        -destination 'generic/platform=iOS' -derivedDataPath "$DERIVED" \
-        CODE_SIGNING_ALLOWED=NO build | tail -3
+    build_scheme Clarus-iOS 'generic/platform=iOS'
 fi
 echo "done"
