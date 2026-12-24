@@ -194,9 +194,8 @@ public final class ClarusSynthesizer {
 
     /// Trims the trailing silence of a rendered utterance and leaves exactly `keepSeconds` of zero
     /// tail after the last sound. The timing rules end a sentence with a 380 ms pause of exact
-    /// zeros, which made every item (and the hint delay after it) feel late; a short tail still
-    /// separates one VoiceOver item from the next, and the extension scales it with the pause
-    /// length setting (30 ms at 50%, 60 ms at 100%, 150 ms at 250%).
+    /// zeros; the extension replaces the trailing silence with its own request-end gap (300 ms at
+    /// 100 %, scaled by the pause length setting), as TGSpeechBox does.
     public static func trimTrailingSilence(_ samples: [Float32], sampleRate: Double,
                                            keepSeconds: Double = 0.060) -> [Float32] {
         var last = samples.count

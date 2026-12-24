@@ -228,8 +228,8 @@ do {
         check(fast.ssml.contains("30.0ms") && fast.ssml.contains("125.0ms"),
               "breaks scale down", fast.ssml)
         let same = SSMLRewrite.rewrite(doc)
-        check(same.ssml.contains("60.0ms") && same.ssml.contains("250ms"),
-              "default leaves breaks as sent", same.ssml)
+        check(same.ssml.contains("60.0ms") && same.ssml.contains("250.0ms"),
+              "default leaves break lengths unchanged", same.ssml)
         check(same.words.count == 3, "break tags are not words", "\(same.words.count)")
         // At VoiceOver 280% the engine keeps only 15% of a pause; the rewritten break is longer so
         // the gap survives the speed scaling.
@@ -243,6 +243,29 @@ do {
         let capped = SSMLRewrite.rewrite(noRate, rate: 146)
         check(capped.ssml.contains(String(format: "%.1fms", 250.0 / f)),
               "a document without prosody compensates for the caller's rate", capped.ssml)
+    }
+
+    // VoiceOver's </s> / </p> phrases get a fixed sentence gap that uses the same
+    // compensation as <break>, instead of Clarus's shrinkable `p500 annotation.
+    do {
+        let f = SpeechRate.pauseFraction(forRate: 146)
+        let phrases = "<speak><prosody rate=\"280%\"><s>Settings</s><s>Button</s></prosody></speak>"
+        let r = SSMLRewrite.rewrite(phrases)
+        check(!r.ssml.contains("<s>") && !r.ssml.contains("</s>"), "sentence tags replaced", r.ssml)
+        check(r.ssml.contains(String(format: "<break time=\"%.1fms\"/>", 300.0 / f)),
+              "phrase end compensates the speaking rate", r.ssml)
+        check(r.words.count == 2, "sentence tags are not words", "\(r.words.count)")
+
+        let folded = SSMLRewrite.rewrite(
+            "<speak><s>Button</s><s><break time=\"800.0ms\"/></s><s>Double tap to open.</s></speak>")
+        check(folded.ssml.contains("Button<break time=\"800.0ms\"/><mark name=\"w1\"/>Double")
+              && !folded.ssml.contains("300.0ms\"/><mark name=\"w1\"/>"),
+              "consecutive boundaries fold to the longer pause", folded.ssml)
+        check(folded.words.count == 5, "folded phrases keep their words", "\(folded.words.count)")
+
+        let half = SSMLRewrite.rewrite("<speak><s>One</s><p>Two</p></speak>", pauseScale: 0.5)
+        let halfBreaks = half.ssml.components(separatedBy: "150.0ms").count - 1
+        check(halfBreaks == 2, "sentence pause follows the pause scale", half.ssml)
     }
 
     // Trailing silence trimmed for VoiceOver: sentence-end zeros go, speech stays.
