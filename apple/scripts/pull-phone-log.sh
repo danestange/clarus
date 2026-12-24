@@ -22,7 +22,7 @@ command -v afcclient >/dev/null 2>&1 || { echo "pull-phone-log.sh: install libim
 command -v ideviceinstaller >/dev/null 2>&1 || { echo "pull-phone-log.sh: install ideviceinstaller" >&2; exit 1; }
 
 APP_ID=$(ideviceinstaller -u "$UDID" list --user 2>/dev/null |
-         sed -n 's/^"\(com\.clarus\.app[^"]*\)".*/\1/p' | head -1)
+         sed -n 's/^\(com\.clarus\.app[^,]*\),.*/\1/p' | head -1)
 [ -n "$APP_ID" ] || { echo "pull-phone-log.sh: Clarus is not installed on the phone" >&2; exit 1; }
 EXT_ID="$APP_ID.voice"
 

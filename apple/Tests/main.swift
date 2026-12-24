@@ -163,6 +163,37 @@ do {
 }
 
 do {
+    // VoiceOver spelling: <say-as interpret-as="characters"> maps to Clarus's "letters".
+    let doc = "<speak><s><say-as interpret-as=\"characters\">a</say-as></s></speak>"
+    let r = SSMLRewrite.rewrite(doc)
+    check(r.ssml.contains("<say-as interpret-as=\"letters\">")
+          && !r.ssml.contains("interpret-as=\"characters\""),
+          "characters say-as maps to letters", r.ssml)
+    // Bidi marks and invisible formatting characters are removed; NBSP becomes a space.
+    let bidi = "<speak>Charging, \u{202A}95\u{00A0}percent\u{202C}</speak>"
+    let b = SSMLRewrite.rewrite(bidi)
+    check(!b.ssml.unicodeScalars.contains { $0.value == 0x202A || $0.value == 0x202C || $0.value == 0x00A0 },
+          "bidi marks and NBSP cleaned", b.ssml)
+    let plain = b.ssml.replacingOccurrences(of: #"<[^>]+>"#, with: "", options: .regularExpression)
+    check(plain.contains("95 percent"), "cleaned text keeps words", b.ssml)
+    // Dropping an unsupported say-as never joins the words around it.
+    let joined = SSMLRewrite.rewrite("<speak>foo<say-as interpret-as=\"url\">bar</say-as>baz</speak>")
+    let joinedPlain = joined.ssml.replacingOccurrences(of: #"<[^>]+>"#, with: "", options: .regularExpression)
+    check(joinedPlain == "foo bar baz", "dropped say-as keeps word boundaries", joined.ssml)
+    // A document's own <mark> reaches the system as a bookmark marker.
+    let bookmarkMarkers = WordMarkers.build(
+        marks: [("w0", 0), ("chapter1", 2048)], words: [NSRange(location: 0, length: 3)])
+    check(bookmarkMarkers.count == 2, "word and bookmark markers built", "\(bookmarkMarkers.count)")
+    if bookmarkMarkers.count == 2 {
+        expectEqual(bookmarkMarkers[1].mark, .bookmark, "bookmark marker type")
+        if #available(macOS 14.0, iOS 17.0, *) {
+            expectEqual(bookmarkMarkers[1].bookmarkName, "chapter1", "bookmark name")
+        }
+        expectEqual(bookmarkMarkers[1].byteSampleOffset, 2048 * 4, "bookmark offset")
+    }
+}
+
+do {
     // A document Clarus refuses says nothing, with status success and no marks
     // delivered; that is the signal the extension falls back on.
     let r = SSMLRewrite.rewrite("<speak><prosody pitch=\"nonsense\">hello there</prosody></speak>")
