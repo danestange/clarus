@@ -132,6 +132,10 @@ jobs:
           test -f /tmp/kernel-src/speakup_clarus.ko
           tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner \
               -C zig-out -czf zig-out/dist/clarus-kernel-src.tar.gz kernel-src
+      - name: Linda add-on (${{ matrix.arch }})
+        run: |
+          python3 addon/linda/build.py --lib zig-out/lib/libeci.so.1 --out zig-out/dist/linda
+          cp zig-out/dist/linda/clarus-*.nvda-addon "zig-out/dist/clarus-nightly-linda-${{ matrix.arch }}.nvda-addon"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: linux-${{ matrix.arch }}
@@ -327,21 +331,19 @@ jobs:
   gather:
     name: Gather the packages
     needs: [version, linux, linux-tsan, windows, apple, android]
+    if: always() && needs.version.result == 'success' && needs.linux.result == 'success' && needs.linux-tsan.result == 'success' && needs.apple.result == 'success' && needs.android.result == 'success'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Zig
-        run: |
-          curl -sSfL "https://ziglang.org/download/$ZIG_VERSION/zig-x86_64-linux-$ZIG_VERSION.tar.xz" | tar -xJ
-          echo "$PWD/zig-x86_64-linux-$ZIG_VERSION" >> "$GITHUB_PATH"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: linux-*
           path: zig-out/dist
           merge-multiple: true
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
         with:
           pattern: windows-*
           path: zig-out
@@ -354,28 +356,52 @@ jobs:
         with:
           name: android
           path: extra/android
-      - name: The release's files and text
+      - name: The release's files, sums and notes
         env:
           VERSION: ${{ needs.version.outputs.version }}
-        run: zig build nightly -- assets out "$VERSION"
-      - name: This fork's app files, sums and notes
         run: |
           set -eu
+          mkdir -p out/assets
+          cp zig-out/dist/clarus-linux-x86_64.tar.gz out/assets/clarus-nightly-linux-x86_64.tar.gz
+          cp zig-out/dist/clarus-linux-aarch64.tar.gz out/assets/clarus-nightly-linux-aarch64.tar.gz
+          cp zig-out/dist/clarus-kernel-src.tar.gz out/assets/clarus-nightly-kernel-src.tar.gz
+          cp zig-out/dist/clarus-nightly-linda-*.nvda-addon out/assets/
           cp extra/apple/clarus-nightly-* out/assets/
           cp extra/android/clarus-nightly-* out/assets/
+          have_win=0
+          if ls zig-out/dist/clarus-x64.zip zig-out/dist/clarus-x86.zip zig-out/dist/clarus-arm64.zip >/dev/null 2>&1 \
+             && ls zig-out/nvda/clarus-*.nvda-addon >/dev/null 2>&1; then
+            cp zig-out/dist/clarus-x64.zip out/assets/clarus-nightly-windows-x64.zip
+            cp zig-out/dist/clarus-x86.zip out/assets/clarus-nightly-windows-x86.zip
+            cp zig-out/dist/clarus-arm64.zip out/assets/clarus-nightly-windows-arm64.zip
+            cp zig-out/nvda/clarus-*.nvda-addon out/assets/clarus-nightly.nvda-addon
+            have_win=1
+          fi
+          {
+            echo "Clarus nightly $VERSION, built from $GITHUB_SHA of $GITHUB_REPOSITORY."
+            echo
+            if [ "$have_win" = 1 ]; then
+              echo "All packages built and tested on their own systems."
+            else
+              echo "The Windows packages are not in this fork's nightly while upstream's Windows jobs fail (t_cue_source and t_threads); they return as soon as those pass."
+            fi
+            echo
+            cat <<'TABLE'
+          | File | What it is |
+          |---|---|
+          | `clarus-nightly-linux-x86_64.tar.gz`, `-aarch64.tar.gz` | libclarus.so.1 with its header and pkg-config file, clarus, and the Speech Dispatcher module sd_clarus |
+          | `clarus-nightly-kernel-src.tar.gz` | The engine's sources for the Linux kernel build system |
+          | `clarus-nightly-linda-x86_64.nvda-addon`, `-aarch64.nvda-addon` | The Linda add-on with its ECI library, for x86-64 and ARM64 Linux |
+          | `clarus-nightly-mac-universal.zip` | Clarus for macOS 13+ (Apple Silicon and Intel): Clarus.app with the system voice extension; see apple/README.md |
+          | `clarus-nightly-ios-unsigned.ipa` | Clarus for iOS 16+, unsigned, for iLoader, AltStore or Sideloadly; see apple/README.md |
+          | `clarus-nightly-android.apk` | Clarus as an Android text-to-speech engine; see android/README.md |
+          | `clarus-nightly-windows-x64.zip`, `-x86.zip`, `-arm64.zip`, `clarus-nightly.nvda-addon` | Present when upstream's Windows jobs pass: the Windows libraries/program and the NVDA add-on |
+          | `SHA256SUMS` | The files' SHA-256 sums |
+          TABLE
+          } > out/notes.md
           (cd out/assets && find . -maxdepth 1 -type f ! -name SHA256SUMS -printf '%f\n' \
             | LC_ALL=C sort | xargs sha256sum > "$RUNNER_TEMP/SHA256SUMS" \
             && mv "$RUNNER_TEMP/SHA256SUMS" SHA256SUMS)
-          cat >> out/notes.md <<'EOF'
-
-          This fork also builds its macOS, iOS and Android apps from the same commit:
-
-          | File | What it is |
-          |---|---|
-          | `clarus-nightly-mac-universal.zip` | Clarus for macOS 13+ (Apple Silicon and Intel): `Clarus.app` with the system voice extension; see `apple/README.md` |
-          | `clarus-nightly-ios-unsigned.ipa` | Clarus for iOS 16+, unsigned, for sideloading with iLoader, AltStore or Sideloadly; see `apple/README.md` |
-          | `clarus-nightly-android.apk` | Clarus as an Android text-to-speech engine (arm64-v8a, armeabi-v7a, x86_64); see `android/README.md` |
-          EOF
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: nightly
