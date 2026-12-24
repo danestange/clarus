@@ -136,6 +136,10 @@ public final class ClarusAudioUnit: AVSpeechSynthesisProviderAudioUnit {
         }
         let info = entry.info
         let pauseValue: Int32 = max(50, min(250, settings.pauseScale))
+        let gaps = SSMLRewrite.GapSettings(
+            nameRoleMs: Double(max(0, min(1000, settings.nameRoleGapMs))),
+            groupMs: Double(max(0, min(2000, settings.groupGapMs))),
+            sentenceMs: Double(max(0, min(2000, settings.sentenceGapMs))))
 
         // Voice and language. Kept across requests: the engine carries
         // intonation from one piece VoiceOver sends to the next.
@@ -151,12 +155,9 @@ public final class ClarusAudioUnit: AVSpeechSynthesisProviderAudioUnit {
 
         // VoiceOver's SSML: rate percentages become Clarus words a minute,
         // dB volumes are dropped, a word mark is put before every word.
-        let pauseFactor = Double(pauseValue) / 100.0
-        // The gap before VoiceOver's next request, as TGSpeechBox and ssi263-speech add it:
-        // 300 ms at 100 %, scaled by the pause setting. VoiceOver cancels it the moment the
-        // user moves on, so a natural stop still separates one item from the next.
-        let tailSeconds = 0.300 * pauseFactor
-        var rewrite = SSMLRewrite.rewrite(ssml, rateScale: settings.rateScale, pauseScale: pauseFactor)
+        // The gap before VoiceOver's next request (VoiceOver cancels it when the user moves on).
+        let tailSeconds = Double(max(0, min(2000, settings.tailGapMs))) / 1000.0
+        var rewrite = SSMLRewrite.rewrite(ssml, rateScale: settings.rateScale, gaps: gaps)
         let (percent, source) = RateMemory.shared.percent(explicit: rewrite.ratePercent,
                                                           voice: voiceIdentifier)
         let rate = SpeechRate.clarusRate(forPercent: percent, scale: settings.rateScale)
@@ -164,7 +165,7 @@ public final class ClarusAudioUnit: AVSpeechSynthesisProviderAudioUnit {
             // The document gave no rate, so the engine rate comes from RateMemory; compensate its
             // break shrinking for that rate too (iOS VoiceOver sends requests with no prosody):
             rewrite = SSMLRewrite.rewrite(ssml, rateScale: settings.rateScale,
-                                          pauseScale: pauseFactor, rate: rate)
+                                          gaps: gaps, rate: rate)
         }
 
         // The eight voice parameters: the user's value, or the voice's own.
@@ -266,7 +267,9 @@ public final class ClarusAudioUnit: AVSpeechSynthesisProviderAudioUnit {
         if logging {
             var details = "request #\(gen) COMPLETE \(Self.extensionVersion)\n"
             details += "voice=\(info.identifier) display=\(info.displayName) lang=\(info.languageTag) "
-            details += "pauseValue=\(pauseValue) pauseFactor=\(String(format: "%.2f", pauseFactor))\n"
+            details += "pauseValue=\(pauseValue) gapsMs=role:\(settings.nameRoleGapMs) "
+                + "group:\(settings.groupGapMs) sentence:\(settings.sentenceGapMs) "
+                + "tail:\(settings.tailGapMs)\n"
             details += "settings: \(ClarusLog.settingsSummary(settings))\n"
             details += "ratePercent=\(String(format: "%.1f", percent)) source=\(source) "
             details += "clarusRate=\(rate) wpm=\(SpeechRate.wpm(forPercent: percent, scale: settings.rateScale)) "

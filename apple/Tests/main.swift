@@ -269,19 +269,24 @@ do {
     expectEqual(ClarusDictionaryStore.entries(for: "de-DE").count, 0, "other language empty")
     expectEqual(ClarusDictionaryStore.load().count, 1, "only the edited language stored")
 
-    // Pause length scales VoiceOver's own break gaps too (60 ms -> 30 ms at 50%).
+    // VoiceOver's break types have independent millisecond settings: short name -> role
+    // breaks scale with nameRoleMs, longer group breaks with groupMs.
     do {
         let doc = "<speak>button<break time=\"60.0ms\"/>Clarus<break time=\"250ms\"/>selected</speak>"
-        let slow = SSMLRewrite.rewrite(doc, pauseScale: 2.0)
+        let slow = SSMLRewrite.rewrite(doc, gaps: .init(nameRoleMs: 120, groupMs: 500))
         check(slow.ssml.contains("120.0ms") && slow.ssml.contains("500.0ms"),
-              "breaks scale up", slow.ssml)
-        let fast = SSMLRewrite.rewrite(doc, pauseScale: 0.5)
+              "breaks scale to the gap settings", slow.ssml)
+        let fast = SSMLRewrite.rewrite(doc, gaps: .init(nameRoleMs: 30, groupMs: 125))
         check(fast.ssml.contains("30.0ms") && fast.ssml.contains("125.0ms"),
-              "breaks scale down", fast.ssml)
+              "breaks shrink to the gap settings", fast.ssml)
         let same = SSMLRewrite.rewrite(doc)
         check(same.ssml.contains("60.0ms") && same.ssml.contains("250.0ms"),
               "default leaves break lengths unchanged", same.ssml)
         check(same.words.count == 3, "break tags are not words", "\(same.words.count)")
+        let twoHundred = SSMLRewrite.rewrite("<speak>A<break time=\"200ms\"/>B</speak>",
+                                             gaps: .init(groupMs: 500))
+        check(twoHundred.ssml.contains("400.0ms"), "200 ms break scales with the group gap",
+              twoHundred.ssml)
         // At VoiceOver 280% the engine keeps only 15% of a pause; the rewritten break is longer so
         // the gap survives the speed scaling.
         let fastDoc = "<speak><prosody rate=\"280%\">A<break time=\"250ms\"/>B</prosody></speak>"
@@ -314,9 +319,10 @@ do {
               "consecutive boundaries fold to the longer pause", folded.ssml)
         check(folded.words.count == 5, "folded phrases keep their words", "\(folded.words.count)")
 
-        let half = SSMLRewrite.rewrite("<speak><s>One</s><p>Two</p></speak>", pauseScale: 0.5)
-        let halfBreaks = half.ssml.components(separatedBy: "150.0ms").count - 1
-        check(halfBreaks == 2, "sentence pause follows the pause scale", half.ssml)
+        let custom = SSMLRewrite.rewrite("<speak><s>One</s><p>Two</p></speak>",
+                                         gaps: .init(sentenceMs: 175))
+        let customBreaks = custom.ssml.components(separatedBy: "175.0ms").count - 1
+        check(customBreaks == 2, "sentence gap follows the sentence setting", custom.ssml)
     }
 
     // Trailing silence trimmed for VoiceOver: sentence-end zeros go, speech stays.
@@ -338,6 +344,10 @@ do {
     var s = ClarusSettings.Values()
     s.rateScale = 1.25
     s.pauseScale = 175
+    s.nameRoleGapMs = 45
+    s.groupGapMs = 300
+    s.sentenceGapMs = 400
+    s.tailGapMs = 500
     s.pitch = 42
     s.inflection = 30
     s.volume = 65
@@ -361,7 +371,9 @@ do {
     let migrated = ClarusSettings.load()
     check(migrated.rateScale == 0.8 && migrated.volume == 70 && migrated.pitch == -1
           && migrated.clarity == 0 && migrated.sampleRate == 22050 && migrated.readYears
-          && !migrated.loggingEnabled,
+          && !migrated.loggingEnabled && migrated.nameRoleGapMs == 60
+          && migrated.groupGapMs == 250 && migrated.sentenceGapMs == 300
+          && migrated.tailGapMs == 300,
           "old settings file loads with defaults for new keys", "\(migrated)")
 
     // Developer log: off means no writes; on writes a readable, cappable block; clear empties it.

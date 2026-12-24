@@ -79,11 +79,13 @@ public enum ClarusLog {
 
     /// A concise one-line description of the shared settings, used in app and extension log entries.
     public static func settingsSummary(_ s: ClarusSettings.Values) -> String {
-        return String(format: "rateScale=%.2f clarity=%d pause=%d pitch=%d inflection=%d "
-                      + "volume=%d headSize=%d roughness=%d breathiness=%d abbreviations=%d "
-                      + "readYears=%d builtinDictionary=%d sampleRate=%d wideband=%d logging=%d",
-                      s.rateScale, s.clarity, s.pauseScale, s.pitch, s.inflection, s.volume,
-                      s.headSize, s.roughness, s.breathiness, s.abbreviations ? 1 : 0,
+        return String(format: "rateScale=%.2f clarity=%d pause=%d roleGap=%d groupGap=%d "
+                      + "sentenceGap=%d tailGap=%d pitch=%d inflection=%d volume=%d headSize=%d "
+                      + "roughness=%d breathiness=%d abbreviations=%d readYears=%d "
+                      + "builtinDictionary=%d sampleRate=%d wideband=%d logging=%d",
+                      s.rateScale, s.clarity, s.pauseScale, s.nameRoleGapMs, s.groupGapMs,
+                      s.sentenceGapMs, s.tailGapMs, s.pitch, s.inflection, s.volume, s.headSize,
+                      s.roughness, s.breathiness, s.abbreviations ? 1 : 0,
                       s.readYears ? 1 : 0, s.builtinDictionary ? 1 : 0, s.sampleRate,
                       s.wideband ? 1 : 0, s.loggingEnabled ? 1 : 0)
     }
