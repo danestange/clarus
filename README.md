@@ -41,6 +41,8 @@ This fork's own nightly, [`nightly`](https://github.com/danestange/clarus/releas
 - **macOS:** [clarus-nightly-mac-universal.zip](https://github.com/danestange/clarus/releases/download/nightly/clarus-nightly-mac-universal.zip), Apple Silicon and Intel, macOS 13 or later.
 - **iOS:** [clarus-nightly-ios-unsigned.ipa](https://github.com/danestange/clarus/releases/download/nightly/clarus-nightly-ios-unsigned.ipa), iOS 16 or later, unsigned for iLoader, AltStore or Sideloadly.
 - **Android:** [clarus-nightly-android.apk](https://github.com/danestange/clarus/releases/download/nightly/clarus-nightly-android.apk), arm64-v8a, armeabi-v7a and x86_64.
+- **Linda:** [clarus-nightly-linda-x86_64.nvda-addon](https://github.com/danestange/clarus/releases/download/nightly/clarus-nightly-linda-x86_64.nvda-addon), [clarus-nightly-linda-aarch64.nvda-addon](https://github.com/danestange/clarus/releases/download/nightly/clarus-nightly-linda-aarch64.nvda-addon), the Linda add-on with its ECI library for x86-64 and ARM64 Linux.
+- It also carries upstream's Linux packages (and its Windows packages automatically once upstream's Windows tests pass again).
 
 A nightly's version is the library's with the date of its commit as a fourth number, such as `1.0.0.20261212`, so NVDA counts it as newer than release 1.0.0 and older than 1.0.1. A nightly is published only when every test passes, but nobody has tried it by hand. [packaging/README](packaging/README) says how to build the same packages yourself.
 
