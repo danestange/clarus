@@ -12,6 +12,39 @@ import Security
 public enum ClarusSharedKeychain {
     private static let service = "com.clarus.shared"
 
+    /// The app's embedded provisioning profile (iLoader and Xcode both put one in the bundle).
+    static let embeddedProfile: [String: Any]? = {
+        var urls: [URL] = []
+        if let u = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision") {
+            urls.append(u)
+        }
+        let bundleURL = Bundle.main.bundleURL
+        if bundleURL.pathExtension == "appex" {
+            let app = bundleURL.deletingLastPathComponent().deletingLastPathComponent()
+            urls.append(app.appendingPathComponent("embedded.mobileprovision"))
+        }
+        for url in urls {
+            guard let data = try? Data(contentsOf: url),
+                  let text = String(data: data, encoding: .isoLatin1),
+                  let start = text.range(of: "<plist"),
+                  let end = text.range(of: "</plist>") else { continue }
+            let plistData = Data(text[start.lowerBound..<end.upperBound].utf8)
+            if let plist = (try? PropertyListSerialization.propertyList(from: plistData,
+                                                                        format: nil)) as? [String: Any] {
+                return plist
+            }
+        }
+        return nil
+    }()
+
+    /// The App Groups the provisioning profile grants (iLoader names it group.<bundle id>.<team id>:
+    /// it appends the team id to the bundle id when signing, so the hardcoded group would not match).
+    static let profileAppGroups: [String] = {
+        guard let e = embeddedProfile?["Entitlements"] as? [String: Any] else { return [] }
+        return (e["com.apple.security.application-groups"] as? [String])
+            ?? (e["application-groups"] as? [String]) ?? []
+    }()
+
     /// The team prefix from this process's application-identifier entitlement, or from the
     /// embedded provisioning profile, or nil where there is neither (ad-hoc macOS, simulator).
     /// SecTask is declared on macOS but not in the iOS SDK, so call it through dlsym where it
@@ -32,26 +65,8 @@ public enum ClarusSharedKeychain {
                 }
             }
         }
-        var urls: [URL] = []
-        if let u = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision") {
-            urls.append(u)
-        }
-        let bundleURL = Bundle.main.bundleURL
-        if bundleURL.pathExtension == "appex" {
-            let app = bundleURL.deletingLastPathComponent().deletingLastPathComponent()
-            urls.append(app.appendingPathComponent("embedded.mobileprovision"))
-        }
-        for url in urls {
-            guard let data = try? Data(contentsOf: url),
-                  let text = String(data: data, encoding: .isoLatin1),
-                  let start = text.range(of: "<plist"),
-                  let end = text.range(of: "</plist>") else { continue }
-            let plistData = Data(text[start.lowerBound..<end.upperBound].utf8)
-            guard let plist = (try? PropertyListSerialization.propertyList(from: plistData,
-                                                                           format: nil)) as? [String: Any] else { continue }
-            if let a = plist["ApplicationIdentifierPrefix"] as? [String], let p = a.first { return p }
-            if let t = plist["TeamIdentifier"] as? [String], let p = t.first { return p }
-        }
+        if let a = embeddedProfile?["ApplicationIdentifierPrefix"] as? [String], let p = a.first { return p }
+        if let t = embeddedProfile?["TeamIdentifier"] as? [String], let p = t.first { return p }
         return nil
     }()
 
