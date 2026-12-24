@@ -1,0 +1,49 @@
+# Daily upstream sync: fetch Mudb0y/clarus, rebase this fork's commits on top, test the engine on
+# Linux and push. On any conflict or test failure it stops before pushing (the run goes red and
+# GitHub emails the owner). The nightly workflow then rebuilds and publishes everything.
+name: sync-upstream
+
+on:
+  schedule:
+    - cron: '41 1 * * *'   # daily at 01:41 UTC, before the 02:23 nightly
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sync-upstream
+  cancel-in-progress: false
+
+env:
+  ZIG_VERSION: 0.17.1
+
+jobs:
+  sync:
+    name: Rebase on Mudb0y/clarus
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Zig
+        run: |
+          curl -sSfL "https://ziglang.org/download/$ZIG_VERSION/zig-x86_64-linux-$ZIG_VERSION.tar.xz" | tar -xJ
+          echo "$PWD/zig-x86_64-linux-$ZIG_VERSION" >> "$GITHUB_PATH"
+      - name: Anything new upstream?
+        id: check
+        run: |
+          git remote add upstream https://github.com/Mudb0y/clarus.git
+          git fetch upstream main
+          n=$(git rev-list --count HEAD..upstream/main)
+          echo "new=$n" >> "$GITHUB_OUTPUT"
+          echo "$n new upstream commits"
+      - name: Sync (tools/dev/sync-upstream.sh --no-apps --push)
+        if: steps.check.outputs.new != '0'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config user.name "Dane Stange"
+          git config user.email "56773651+danestange@users.noreply.github.com"
+          tools/dev/sync-upstream.sh --no-apps --push
