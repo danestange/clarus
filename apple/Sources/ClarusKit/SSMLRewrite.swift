@@ -46,15 +46,29 @@ public enum SSMLRewrite {
         public let words: [NSRange]
     }
 
-    /// `pauseScale` multiplies VoiceOver's own `<break time="...">` pauses and the 300 ms pause
-    /// after each `</s>` / `</p>` phrase (1.0 keeps the system's 60/250 ms breaks as sent and
-    /// gives phrase ends TGSpeechBox's 300 ms; breakCompensation below cancels the engine's
-    /// speed scaling of those pauses so the gap stays the same at every speaking rate).
-    /// `rate` is the Clarus rate parameter the caller will speak at when the document carries no
-    /// `<prosody rate>`; without it a document with no rate would keep the engine's speed shrinking
-    /// of its breaks (the iOS VoiceOver case). A `<prosody rate>` in the document wins.
+    /// Independent VoiceOver gap lengths in milliseconds. The original VoiceOver break values
+    /// are scaled proportionally to these: a 60 ms name -> role break becomes `nameRoleMs`
+    /// (and any break up to 100 ms scales with it), a 250 ms group break becomes `groupMs`
+    /// (200 ms scales with it), and a `</s>` / `</p>` phrase end becomes `sentenceMs`.
+    /// breakCompensation below cancels the engine's speed scaling of those pauses so the gap
+    /// stays the same at every speaking rate.
+    public struct GapSettings: Equatable {
+        public var nameRoleMs: Double = 60
+        public var groupMs: Double = 250
+        public var sentenceMs: Double = 300
+        public init(nameRoleMs: Double = 60, groupMs: Double = 250, sentenceMs: Double = 300) {
+            self.nameRoleMs = nameRoleMs
+            self.groupMs = groupMs
+            self.sentenceMs = sentenceMs
+        }
+    }
+
+    /// `gaps` sets the VoiceOver break and phrase-end lengths; `rate` is the Clarus rate
+    /// parameter the caller will speak at when the document carries no `<prosody rate>`;
+    /// without it a document with no rate would keep the engine's speed shrinking of its breaks
+    /// (the iOS VoiceOver case). A `<prosody rate>` in the document wins.
     public static func rewrite(_ original: String, rateScale: Double = 1.0,
-                               pauseScale: Double = 1.0, rate: Int32? = nil) -> Result {
+                               gaps: GapSettings = GapSettings(), rate: Int32? = nil) -> Result {
         let units = Array(original.utf16)
         let n = units.count
         var out: [UInt16] = []
@@ -109,8 +123,8 @@ public enum SSMLRewrite {
             let next = index < n ? decodeChar(units, index, n).0 : nil
             if isWordScalar(prev) && isWordScalar(next) { emit(" ") }
         }
-        // A phrase closed with </s> or </p> gets TGSpeechBox's 300 ms sentence gap at 100 %.
-        let sentencePauseMs = 300.0 * pauseScale
+        // A phrase closed with </s> or </p> gets the configured sentence gap.
+        let sentencePauseMs = max(0.0, gaps.sentenceMs)
         func isSentenceTag(_ lower: String, closing: Bool) -> Bool {
             let prefix = closing ? "</" : "<"
             guard lower.hasPrefix(prefix) else { return false }
@@ -249,7 +263,16 @@ public enum SSMLRewrite {
                     let attrs = parseAttributes(inner)
                     for a in attrs where a.name.lowercased() == "time" {
                         if let ms = milliseconds(a.value) {
-                            addPause(ms * pauseScale)
+                            // Short VoiceOver breaks (name -> role, 60 ms) scale to nameRoleMs;
+                            // longer group breaks (250 ms, and the 200 ms ellipsis break) scale
+                            // to groupMs. The original proportions are kept.
+                            let target: Double
+                            if ms <= 100.0 {
+                                target = max(0.0, gaps.nameRoleMs) * (Double(ms) / 60.0)
+                            } else {
+                                target = max(0.0, gaps.groupMs) * (Double(ms) / 250.0)
+                            }
+                            addPause(target)
                             found = true
                         }
                     }
