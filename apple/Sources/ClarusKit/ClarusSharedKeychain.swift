@@ -11,9 +11,15 @@ import Security
 public enum ClarusSharedKeychain {
     private static let service = "com.clarus.shared"
 
-    /// The team prefix from the embedded provisioning profile (ApplicationIdentifierPrefix or
-    /// TeamIdentifier), or nil where there is no profile (macOS, simulator).
+    /// The team prefix from this process's application-identifier entitlement, or from the
+    /// embedded provisioning profile, or nil where there is neither (ad-hoc macOS, simulator).
     static let teamPrefix: String? = {
+        if let task = SecTaskCreateFromSelf(nil) {
+            if let id = SecTaskCopyValueForEntitlement(task, "application-identifier" as CFString, nil) as? String,
+               let team = id.split(separator: ".").first {
+                return String(team)
+            }
+        }
         var urls: [URL] = []
         if let u = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision") {
             urls.append(u)
