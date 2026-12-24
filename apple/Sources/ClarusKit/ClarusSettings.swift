@@ -18,7 +18,22 @@ public enum ClarusSettings {
     #if os(macOS)
     public static let appGroup = "88Z55GZ4J2.group.com.clarus.app"
     #else
-    public static let appGroup = "group.com.clarus.app"
+    /// The App Group the signed build actually grants. Xcode-signed builds use group.com.clarus.app;
+    /// iLoader appends the team id to the bundle id when signing, so its group is
+    /// group.com.clarus.app.<team id>, listed in the embedded provisioning profile.
+    public static let appGroup: String = {
+        var candidates = ClarusSharedKeychain.profileAppGroups
+        if let team = ClarusSharedKeychain.teamPrefix {
+            candidates.append("group.com.clarus.app." + team)
+        }
+        candidates.append("group.com.clarus.app")
+        for g in candidates where !g.isEmpty {
+            if FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: g) != nil {
+                return g
+            }
+        }
+        return "group.com.clarus.app"
+    }()
     #endif
 
     /// Output sample rates Clarus makes (hertz); 22050 is the default here.
