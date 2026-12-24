@@ -24,6 +24,7 @@ Sources/ClarusKit/        Swift wrapper over the Clarus C API (app and extension
   WordMarkers.swift         Clarus mark events -> AVSpeechSynthesisMarker
   ClarusSettings.swift      shared settings (App Group JSON file)
   ClarusDictionary.swift    shared user dictionary (App Group JSON file)
+  ClarusLog.swift           developer log shared by the app and the extension
   ClarusBridging.h          include/clarus.h for Swift
 Sources/Voice/            the speech synthesis extension (AVSpeechSynthesisProviderAudioUnit)
   ClarusAudioUnit.swift     voices, synthesizeSpeechRequest, render block
@@ -31,6 +32,7 @@ Sources/Voice/            the speech synthesis extension (AVSpeechSynthesisProvi
   AudioUnitFactory.swift    NSExtensionPrincipalClass
   Info-macOS.plist, Info-iOS.plist   AudioComponent ausp/clrs, principal class
 Sources/App/              the host app (SwiftUI): voice preview, settings, dictionary editor
+  DeveloperLogView.swift    Developer logging toggle, log viewer, Copy/Share/Clear
   Info-macOS.plist, Info-iOS.plist   one plist per platform (app keys differ)
   Assets.xcassets/AppIcon.appiconset  the app icon (macOS and iOS sizes)
 Entitlements/             App Groups for the Xcode project (macOS + iOS)
@@ -40,6 +42,7 @@ scripts/build-xcframework.sh  builds build/Clarus.xcframework (macOS + iOS devic
 scripts/test-mac.sh       runs Tests/main.swift
 scripts/build-xcode.sh    checks the Xcode project builds macOS/iOS (needs Xcode)
 scripts/install-iphone.sh builds for the iPhone with your Team ID and installs it
+scripts/pull-phone-log.sh  pulls the extension's USB log from a connected iPhone
 project.yml               XcodeGen project for macOS and iOS
 ```
 
@@ -85,6 +88,29 @@ say -v "com.clarus.app.voice.com.clarus.voice.en-us.adult-female-1" "Hello from 
 say -v "com.clarus.app.voice.com.clarus.voice.ja-jp.adult-female-1" "こんにちは"
 ```
 
+## Developer logging
+
+On the **Speak** tab, the **Developer** section has a **Developer logging** toggle
+(off by default, because the log contains the text Clarus speaks). When it is on:
+
+- the speech extension logs every request: the raw VoiceOver SSML, the rewritten
+  SSML, selected voice, shared settings, rate/pause decisions, engine status,
+  markers, timing, and an audio summary with leading/trailing silence and the
+  largest internal silence gaps (where pauses really are in the rendered PCM);
+- the app logs launch/session info, settings changes, dictionary edits and
+  preview speech.
+
+Use **View Log...** to read it, **Copy** to put it on the clipboard, **Share Log**
+to send it, or **Clear Log** to empty it. The app's log lives in the shared App Group
+container (`clarus-developer.log`), or the app's caches folder when there is no App
+Group; the path is shown under the buttons. On a sideloaded free-Apple-ID iPhone iOS
+may deny the extension writing the App Group file; the extension then writes to its
+own `Library/Caches/clarus-developer.log`. With the phone plugged in and unlocked,
+`apple/scripts/pull-phone-log.sh [OUTPUT_FILE]` pulls the extension log and status
+over USB with `afcclient` (`brew install libimobiledevice ideviceinstaller`). There is
+no size limit while logging is on: turn the toggle off to stop writing, or Clear Log
+to empty it.
+
 ## Tests
 
 ```sh
@@ -94,7 +120,7 @@ apple/scripts/test-mac.sh
 Builds the macOS library and runs `Tests/main.swift`: the rate mapping, the
 SSML rewrite against real VoiceOver documents (entities inside words included),
 rendering, word marks, the dictionary, the shared stores, the rate memory and
-the voice list (64 checks).
+the voice list, settings defaults and the shared developer log (86 checks).
 
 ## How it works
 
@@ -107,8 +133,8 @@ the voice list (64 checks).
   phrase), so the worker renders the whole request, trims the trailing
   sentence silence (a period ends in ~380 ms of exact zeros; VoiceOver waits
   for the audio before starting its hint delay and the next item, so a short
-  tail is kept — 60 ms at pause length 100%, scaled with the setting, 30 ms
-  at 50% — and the rest dropped), and hands the finished buffer to
+  tail is kept — 300 ms at pause length 100%, as TGSpeechBox and ssi263-speech
+  do, scaled with the setting — and the rest dropped), and hands the finished buffer to
   `RenderStream` at once for the real-time `internalRenderBlock` to drain.
   `RenderStream` is bounded at 10 s of audio and generation-numbered: a new
   request or `cancelSpeechRequest` bumps the generation and stops the engine
@@ -129,6 +155,13 @@ the voice list (64 checks).
     nonzero dB is turned into a linear volume ratio for the engine;
   - a `<prosody>` left with no attributes is unwrapped (Clarus refuses an
     attribute-less `<prosody>`);
+  - VoiceOver's `<s>...</s>` and `<p>...</p>` phrases become a fixed 300 ms
+    sentence gap (scaled by Pause length and compensated for the speaking rate);
+    consecutive boundaries with no text between them fold to the longer pause,
+    as TGSpeechBox does;
+  - `<say-as>` kinds Clarus does not know (VoiceOver's `time` and `url`) are
+    unwrapped so the document still speaks with its pauses and marks; the kinds
+    Clarus understands pass through;
   - `<break>`, `<mark>`, `<emphasis>`, `pitch`, `range`, `<lang xml:lang>` and
     `<voice name="">` pass through and Clarus handles them;
   - word boundaries are found on decoded characters, so an entity inside a
@@ -173,13 +206,10 @@ the voice list (64 checks).
     phrase and sentence pauses (`CLARUS_PARAM_PAUSE_SCALE`) and of VoiceOver's
     own `<break>` gaps: its 60 ms between a name and its role and 250 ms
     between pieces scale with the same slider; the zero tail between items is
-    60 ms at 100%, 30 ms at 50%, 150 ms at 250%). On an iPhone with no App
-    Group (free Apple ID) the extension cannot read these settings; it then
-    offers each voice with **Fast pauses** (50%) and **Long pauses** (200%)
-    presets as extra voices). Where the free profile's keychain wildcard allows it, the app
-    and the extension share settings and the dictionary through a keychain item instead
-    (`ClarusSharedKeychain`), and the slider works; the pause presets remain the fallback
-    when even that keychain group is unavailable);
+    300 ms at 100%, scaled by the same slider). The App Group the signed build
+    grants is discovered from the embedded provisioning profile and the
+    application-identifier entitlement (`ClarusSharedKeychain` now only does
+    that discovery; there is no keychain storage);
   - the voice's parameters: pitch, inflection (pitch range), volume, head
     size, roughness, breathiness;
   - reading: expand abbreviations, read four-digit years as years, built-in

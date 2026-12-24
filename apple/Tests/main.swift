@@ -143,6 +143,26 @@ do {
 }
 
 do {
+    // VoiceOver wraps times and URLs in say-as kinds Clarus does not know (time, url). Those
+    // used to refuse the whole document and drop every pause; unwrap them and keep the rest.
+    let doc = "<speak><prosody pitch=\"+0.0%\" rate=\"250.0%\" volume=\"+0.0dB\">"
+        + "<s><lang xml:lang=\"en-US\">Message<say-as interpret-as=\"time\">, 05:05</say-as></lang></s>"
+        + "<s><lang xml:lang=\"en-US\">2 of 47</lang></s>"
+        + "<s><lang xml:lang=\"en-US\"><say-as interpret-as=\"url\">apps.apple.com</say-as></lang></s>"
+        + "<s><lang xml:lang=\"en-US\"><say-as interpret-as=\"cardinal\">42</say-as></lang></s>"
+        + "</prosody></speak>"
+    let r = SSMLRewrite.rewrite(doc)
+    check(!r.ssml.contains("interpret-as=\"time\"") && !r.ssml.contains("interpret-as=\"url\""),
+          "unsupported say-as kinds unwrapped", r.ssml)
+    check(r.ssml.contains("interpret-as=\"cardinal\""), "supported say-as kept", r.ssml)
+    check(r.ssml.contains("<break time="), "sentence pauses survive say-as", r.ssml)
+    let c = synth.render(r.ssml, ssml: true, sampleRate: 22050)
+    expectEqual(c.status, CLARUS_OK, "document with time/url say-as speaks")
+    check(!c.marks.isEmpty, "document with time/url say-as delivers marks", "\(c.marks.count)")
+    check(r.words.count >= 5, "words kept through say-as", "\(r.words.count)")
+}
+
+do {
     // A document Clarus refuses says nothing, with status success and no marks
     // delivered; that is the signal the extension falls back on.
     let r = SSMLRewrite.rewrite("<speak><prosody pitch=\"nonsense\">hello there</prosody></speak>")
@@ -299,6 +319,7 @@ do {
     s.builtinDictionary = false
     s.sampleRate = 44100
     s.wideband = false
+    s.loggingEnabled = true
     ClarusSettings.save(s)
     let back = ClarusSettings.load()
     check(back == s, "settings round trip", "\(back)")
@@ -308,8 +329,29 @@ do {
     try? old.write(to: ClarusSettings.fileURL!)
     let migrated = ClarusSettings.load()
     check(migrated.rateScale == 0.8 && migrated.volume == 70 && migrated.pitch == -1
-          && migrated.clarity == 0 && migrated.sampleRate == 22050 && migrated.readYears,
+          && migrated.clarity == 0 && migrated.sampleRate == 22050 && migrated.readYears
+          && !migrated.loggingEnabled,
           "old settings file loads with defaults for new keys", "\(migrated)")
+
+    // Developer log: off means no writes; on writes a readable, cappable block; clear empties it.
+    do {
+        ClarusLog.clear()
+        ClarusLog.log("hidden message", enabled: false, tag: "test")
+        check(ClarusLog.read().isEmpty, "disabled logging writes nothing", ClarusLog.read())
+        ClarusLog.log("hello log", enabled: true, tag: "test")
+        let text = ClarusLog.read()
+        check(text.contains("hello log") && text.contains("[test]") && text.contains("====="),
+              "enabled logging appends a timestamped block", text)
+        check(ClarusLog.byteCount > 0, "log byte count", "\(ClarusLog.byteCount)")
+        let summary = ClarusLog.audioSummary([Float32](repeating: 0.5, count: 100)
+                                             + [Float32](repeating: 0, count: 100)
+                                             + [Float32](repeating: 0.5, count: 100),
+                                             sampleRate: 1000, label: "test")
+        check(summary.contains("300 samples") && summary.contains("100+100"),
+              "audio summary finds a 100 ms gap", summary)
+        ClarusLog.clear()
+        check(ClarusLog.read().isEmpty, "clear empties the log", ClarusLog.read())
+    }
 }
 
 try? FileManager.default.removeItem(atPath: scratch)

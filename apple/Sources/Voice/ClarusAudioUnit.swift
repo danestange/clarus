@@ -40,54 +40,31 @@ public final class ClarusAudioUnit: AVSpeechSynthesisProviderAudioUnit {
     private var _outputBusses: AUAudioUnitBusArray!
     private let outputFormat: AVAudioFormat
 
-    /// One voice the system sees: a Clarus voice, or one of its pause presets. On an iPhone
-    /// signed with a free Apple ID there is no App Group for the app's slider to write to, so
-    /// pause length is chosen as a voice preset instead ("Fast pauses", "Long pauses").
     private struct ProviderVoice {
         let info: ClarusVoiceInfo
-        let pauseScale: Int32            // used when suffix != nil
-        let suffix: String?
-        let label: String?
 
-        var identifier: String { info.identifier + (suffix.map { "." + $0 } ?? "") }
-        var displayName: String { info.displayName + (label.map { " (\($0))" } ?? "") }
+        var identifier: String { info.identifier }
+        var displayName: String { info.displayName }
     }
 
-    private static let pausePresets: [(suffix: String, label: String, scale: Int32)] = [
-        ("fast-pauses", "Fast pauses", 50),
-        ("long-pauses", "Long pauses", 200),
-    ]
-
-    private static let allVoices: [ProviderVoice] = {
-        let base = ClarusSynthesizer.voices().map {
-            ProviderVoice(info: $0, pauseScale: 100, suffix: nil, label: nil)
-        }
-        #if os(iOS)
-        if !ClarusSettings.sharedAvailable {
-            var out: [ProviderVoice] = []
-            for v in base {
-                out.append(v)
-                for p in pausePresets {
-                    out.append(ProviderVoice(info: v.info, pauseScale: p.scale,
-                                             suffix: p.suffix, label: p.label))
-                }
-            }
-            return out
-        }
-        #endif
-        return base
-    }()
+    private static let allVoices: [ProviderVoice] =
+        ClarusSynthesizer.voices().map { ProviderVoice(info: $0) }
 
     // The system may make a new audio unit for every utterance, so what has to
     // outlive one unit is static: the rate memory (RateMemory) and this flag.
     private static let previewLock = NSLock()
     private static var previewSpoken = false
+    private static let startupLock = NSLock()
+    private static var startupLogged = false
 
     // MARK: - Init
 
     @objc public override init(componentDescription: AudioComponentDescription,
                                options: AudioComponentInstantiationOptions = []) throws {
-        asbdRate = Double(ClarusSettings.load().effectiveSampleRate)
+        let startupSettings = ClarusSettings.load()
+        asbdRate = Double(startupSettings.effectiveSampleRate)
+        Self.publishStartup(startupSettings)
+        if startupSettings.loggingEnabled { Self.logStartup(startupSettings) }
         let asbd = AudioStreamBasicDescription(
             mSampleRate: asbdRate,
             mFormatID: kAudioFormatLinearPCM,
@@ -133,6 +110,11 @@ public final class ClarusAudioUnit: AVSpeechSynthesisProviderAudioUnit {
         let voiceIdentifier = request.voice.identifier
         let gen = stream.begin()
         let settings = ClarusSettings.load()
+        if settings.loggingEnabled {
+            ClarusLog.log("request #\(gen) QUEUED voice=\(voiceIdentifier) "
+                          + "settings: \(ClarusLog.settingsSummary(settings))\n"
+                          + "RAW SSML:\n\(ssml)", enabled: true, tag: "voice")
+        }
         queue.async { [weak self] in
             self?.synthesize(gen: gen, voiceIdentifier: voiceIdentifier, ssml: ssml,
                              settings: settings, request: request)
@@ -142,15 +124,18 @@ public final class ClarusAudioUnit: AVSpeechSynthesisProviderAudioUnit {
     private func synthesize(gen: UInt64, voiceIdentifier: String, ssml: String,
                             settings: ClarusSettings.Values,
                             request: AVSpeechSynthesisProviderRequest) {
-        guard stream.isLive(gen) else { return }
+        let logging = settings.loggingEnabled
+        guard stream.isLive(gen) else {
+            ClarusLog.log("request #\(gen) DROPPED before synthesis (cancelled or replaced)", enabled: logging, tag: "voice")
+            return
+        }
         guard let entry = Self.findVoice(voiceIdentifier) else {
-            VoiceLog.log("request: unknown voice \(voiceIdentifier)")
+            ClarusLog.log("request #\(gen) ERROR unknown voice \(voiceIdentifier)", enabled: logging, tag: "voice")
             stream.finish(gen)
             return
         }
         let info = entry.info
-        let pauseValue: Int32 = entry.suffix == nil ? max(50, min(250, settings.pauseScale))
-                                                    : entry.pauseScale
+        let pauseValue: Int32 = max(50, min(250, settings.pauseScale))
 
         // Voice and language. Kept across requests: the engine carries
         // intonation from one piece VoiceOver sends to the next.
@@ -210,6 +195,9 @@ public final class ClarusAudioUnit: AVSpeechSynthesisProviderAudioUnit {
         var markers: [AVSpeechSynthesisMarker] = []
         var usedPlain = false
         var refusedStatus: clarus_status = CLARUS_OK
+        var finalStatus: clarus_status = CLARUS_OK
+        var rawAudioSummary = "raw: not rendered"
+        var plainAudioSummary = "plain: not rendered"
 
         if plain.isEmpty {
             // VoiceOver sends empty or break-only requests as spacers between
@@ -220,10 +208,13 @@ public final class ClarusAudioUnit: AVSpeechSynthesisProviderAudioUnit {
                 let c = AudioCollector()
                 _ = synth.render("This is Clarus.", ssml: false, sampleRate: Int(asbdRate),
                                  wideband: settings.wideband, collection: c)
+                finalStatus = c.status
+                rawAudioSummary = ClarusLog.audioSummary(c.samples, sampleRate: asbdRate, label: "preview")
                 samples = ClarusSynthesizer.trimTrailingSilence(c.samples, sampleRate: asbdRate,
                                                                 keepSeconds: tailSeconds)
             } else {
                 samples = [Float32](repeating: 0, count: 220)
+                rawAudioSummary = "spacer: 220 zero samples"
             }
         } else {
             // Clarus synthesizes about 200 times faster than real time, so the
@@ -234,6 +225,8 @@ public final class ClarusAudioUnit: AVSpeechSynthesisProviderAudioUnit {
             let c = AudioCollector()
             _ = synth.render(rewrite.ssml, ssml: true, sampleRate: Int(asbdRate),
                              wideband: settings.wideband, collection: c)
+            finalStatus = c.status
+            rawAudioSummary = ClarusLog.audioSummary(c.samples, sampleRate: asbdRate, label: "rewritten")
             // A document Clarus refuses is not an error there: it returns
             // success, makes a few hundred samples of silence (the tail of an
             // utterance with nothing in it) and delivers no marks. So a
@@ -246,6 +239,7 @@ public final class ClarusAudioUnit: AVSpeechSynthesisProviderAudioUnit {
                 let p = AudioCollector()
                 _ = synth.render(plain, ssml: false, sampleRate: Int(asbdRate),
                                  wideband: settings.wideband, collection: p)
+                plainAudioSummary = ClarusLog.audioSummary(p.samples, sampleRate: asbdRate, label: "plain fallback")
                 samples = ClarusSynthesizer.trimTrailingSilence(p.samples, sampleRate: asbdRate,
                                                                 keepSeconds: tailSeconds)
             } else {
@@ -255,31 +249,85 @@ public final class ClarusAudioUnit: AVSpeechSynthesisProviderAudioUnit {
                 markers = WordMarkers.build(marks: collected, words: rewrite.words)
             }
         }
+        var handed = true
         if !samples.isEmpty, stream.isLive(gen) {
-            samples.withUnsafeBufferPointer { buf in
-                _ = stream.append(gen, buf.baseAddress!, buf.count)
+            handed = samples.withUnsafeBufferPointer { buf in
+                stream.append(gen, buf.baseAddress!, buf.count)
             }
+        } else if !samples.isEmpty {
+            handed = false
         }
         stream.finish(gen)
 
         if !markers.isEmpty, let deliver = speechSynthesisOutputMetadataBlock {
             deliver(markers, request)
         }
-        let ms = Double(DispatchTime.now().uptimeNanoseconds - started) / 1_000_000.0
-        if usedPlain {
-            VoiceLog.log("request: SSML refused (\(String(cString: clarus_status_string(refusedStatus)))), plain text used")
+        let ms = Double(DispatchTime.now().uptimeNanoseconds - started) / 1e6
+        if logging {
+            var details = "request #\(gen) COMPLETE \(Self.extensionVersion)\n"
+            details += "voice=\(info.identifier) display=\(info.displayName) lang=\(info.languageTag) "
+            details += "pauseValue=\(pauseValue) pauseFactor=\(String(format: "%.2f", pauseFactor))\n"
+            details += "settings: \(ClarusLog.settingsSummary(settings))\n"
+            details += "ratePercent=\(String(format: "%.1f", percent)) source=\(source) "
+            details += "clarusRate=\(rate) wpm=\(SpeechRate.wpm(forPercent: percent, scale: settings.rateScale)) "
+            details += "pauseFraction=\(String(format: "%.3f", SpeechRate.pauseFraction(forRate: rate)))\n"
+            details += "outputRate=\(Int(asbdRate)) volumetricRatio=\(String(format: "%.3f", rewrite.volumeRatio)) "
+            details += "volume=\(volume) wideband=\(settings.wideband) dictionaryEntries=\(appliedDictionary.count) "
+            details += "pauseHeadSize=\(settings.headSize) pitch=\(settings.pitch) inflection=\(settings.inflection)\n"
+            details += "tailSeconds=\(String(format: "%.3f", tailSeconds)) words=\(rewrite.words.count) "
+            details += "markers=\(markers.count) marks=\(collected.count) status=\(cString(finalStatus)) "
+            details += "usedPlain=\(usedPlain) refused=\(cString(refusedStatus)) synthMs=\(String(format: "%.1f", ms)) "
+            details += "samples=\(samples.count) outMs=\(String(format: "%.1f", Double(samples.count) / asbdRate * 1000.0)) "
+            details += "handedToRender=\(handed)\n"
+            details += "\(rawAudioSummary)\n"
+            if usedPlain { details += "\(plainAudioSummary)\nplain text: \(plain)\n" }
+            details += "REWRITTEN SSML:\n\(rewrite.ssml)\n"
+            ClarusLog.log(details, enabled: true, tag: "voice")
         }
-        VoiceLog.log(String(format: "request voice=%@ rate=%d (%.0f%% %@) samples=%d (%.0f ms) "
-                            + "synth=%.1fms markers=%d dict=%d hz=%d pause=%d",
-                            info.identifier, rate, percent, source, samples.count,
-                            Double(samples.count) / asbdRate * 1000.0, ms,
-                            markers.count, appliedDictionary.count, Int(asbdRate),
-                            pauseValue) + "\n\(ssml)")
+    }
+
+    private func cString(_ status: clarus_status) -> String {
+        return String(cString: clarus_status_string(status))
+    }
+
+    private static var extensionVersion: String {
+        let b = Bundle(for: ClarusAudioUnit.self)
+        let short = b.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
+        let build = b.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"
+        return "ClarusVoice \(short) (\(build)) os=\(ProcessInfo.processInfo.operatingSystemVersionString)"
+    }
+
+    private static func startupReport(_ settings: ClarusSettings.Values) -> String {
+        return "EXTENSION READY \(extensionVersion)\n"
+            + "logPath=\(ClarusLog.path)\n"
+            + "appGroup=\(ClarusSettings.appGroup) "
+            + "container=\(ClarusSettings.containerURL?.path ?? "nil") "
+            + "channel=\(ClarusSettings.sharedChannelDescription) "
+            + "fallbackLog=\(ClarusLog.fallbackFileURL?.path ?? "nil") "
+            + "profileGroups=\(ClarusSharedKeychain.profileAppGroups) "
+            + "team=\(ClarusSharedKeychain.teamPrefix ?? "nil")\n"
+            + "settings: \(ClarusLog.settingsSummary(settings))"
+    }
+
+    private static func publishStartup(_ settings: ClarusSettings.Values) {
+        startupLock.lock()
+        if startupLogged { startupLock.unlock(); return }
+        startupLogged = true
+        startupLock.unlock()
+        let report = startupReport(settings)
+        ClarusLog.publishExtensionStatus(report)
+    }
+
+    private static func logStartup(_ settings: ClarusSettings.Values) {
+        ClarusLog.log(startupReport(settings), enabled: true, tag: "voice")
     }
 
     public override func cancelSpeechRequest() {
         stream.cancel()
         if let e = synth.engine { clarus_engine_cancel(e) }
+        if ClarusSettings.load().loggingEnabled {
+            ClarusLog.log("CANCEL requested by system (render stream cleared, engine cancelled)", enabled: true, tag: "voice")
+        }
     }
 
     // MARK: - Render
@@ -348,29 +396,5 @@ public final class ClarusAudioUnit: AVSpeechSynthesisProviderAudioUnit {
         for (k, v) in entities { t = t.replacingOccurrences(of: k, with: v) }
         t = t.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
         return t.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-}
-
-/// A small debug log in the extension's own container (tmp/clarus-voice.log),
-/// capped per process, so it never grows without bound. Read it to see exactly
-/// what the system sent and what the engine was told.
-enum VoiceLog {
-    private static let lock = NSLock()
-    private static var lines = 0
-
-    static func log(_ message: String) {
-        lock.lock()
-        defer { lock.unlock() }
-        guard lines < 200 else { return }
-        lines += 1
-        let url = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("clarus-voice.log")
-        let data = Data((message + "\n---\n").utf8)
-        if let h = try? FileHandle(forWritingTo: url) {
-            h.seekToEndOfFile()
-            h.write(data)
-            try? h.close()
-        } else {
-            try? data.write(to: url)
-        }
     }
 }

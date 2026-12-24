@@ -32,6 +32,8 @@ public class ClarusService extends TextToSpeechService {
     // One engine for the life of the service: its resampler weight tables for the chosen
     // sample rate are built once (see nativeWarm), not on every utterance.
     private long engineHandle = 0;
+    private static final java.util.concurrent.atomic.AtomicLong requestSeq =
+            new java.util.concurrent.atomic.AtomicLong();
 
     // What onLoadLanguage last accepted, returned by onGetLanguage.
     private volatile String curLang = "eng", curCountry = "USA", curVariant = "";
@@ -138,11 +140,20 @@ public class ClarusService extends TextToSpeechService {
 
         SharedPreferences p = Settings.prefs(this);
         int sampleRate = Settings.sampleRate(p);
+        long reqId = requestSeq.incrementAndGet();
         Log.i(TAG, "request voice=" + request.getVoiceName() + " lang=" + request.getLanguage()
                 + "-" + request.getCountry() + " rate%=" + request.getSpeechRate()
                 + " pitch=" + request.getPitch() + " chars=" + text.length());
+        if (DevLog.enabled(this)) {
+            DevLog.log(this, "service", "request #" + reqId + " START voice=" + request.getVoiceName()
+                    + " lang=" + request.getLanguage() + "-" + request.getCountry()
+                    + " variant=" + request.getVariant() + " rate%=" + request.getSpeechRate()
+                    + " pitchHz=" + request.getPitch() + " chars=" + text.length()
+                    + "\nsettings: " + DevLog.settingsSummary(p) + "\ntext: " + text);
+        }
 
         if (text.trim().isEmpty()) {
+            if (DevLog.enabled(this)) DevLog.log(this, "service", "request #" + reqId + " EMPTY text");
             if (callback.start(sampleRate, AudioFormat.ENCODING_PCM_16BIT, 1) == TextToSpeech.SUCCESS) {
                 callback.done();
             }
@@ -264,6 +275,15 @@ public class ClarusService extends TextToSpeechService {
                     + " bytes=" + sent + " hz=" + sampleRate + " rate%=" + ratePercent
                     + " firstChunkMs=" + firstMs + " totalMs=" + totalMs
                     + " completed=" + completed);
+            if (DevLog.enabled(this)) {
+                DevLog.log(this, "service", "request #" + reqId + " DONE voice=" + info.tag + ":" + info.id
+                        + " chars=" + text.length() + " bytes=" + sent + " hz=" + sampleRate
+                        + " ratePercent=" + ratePercent + " clarusRate="
+                        + Settings.clarusRate(ratePercent, Settings.rateScale(p))
+                        + " clarity=" + Settings.clarity(p) + " pause=" + Settings.pauseScale(p)
+                        + " firstChunkMs=" + firstMs + " totalMs=" + totalMs
+                        + " completed=" + completed + " stopped=" + stopped + " ok=" + ok);
+            }
         } catch (Throwable t) {
             Log.e(TAG, "synthesis error", t);
             if (!completed) callback.error();
@@ -361,5 +381,8 @@ public class ClarusService extends TextToSpeechService {
         stopped = true;
         long h = currentHandle;
         if (h != 0) NativeEngine.nativeCancel(h);
+        if (DevLog.enabled(this)) {
+            DevLog.log(this, "service", "onStop requested (currentHandle=" + h + ")");
+        }
     }
 }

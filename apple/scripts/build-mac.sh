@@ -69,7 +69,7 @@ team_identity() {
 
 SWIFTTOOLS="-O -whole-module-optimization -sdk $SDK -application-extension"
 CFLAGS="-Xcc -I$ROOT/include -import-objc-header $HERE/Sources/ClarusKit/ClarusBridging.h"
-KIT="$HERE/Sources/ClarusKit/ClarusSynthesizer.swift $HERE/Sources/ClarusKit/ClarusSettings.swift $HERE/Sources/ClarusKit/ClarusSharedKeychain.swift $HERE/Sources/ClarusKit/ClarusDictionary.swift $HERE/Sources/ClarusKit/SpeechRate.swift $HERE/Sources/ClarusKit/RateMemory.swift $HERE/Sources/ClarusKit/SSMLRewrite.swift $HERE/Sources/ClarusKit/WordMarkers.swift"
+KIT="$HERE/Sources/ClarusKit/ClarusSynthesizer.swift $HERE/Sources/ClarusKit/ClarusSettings.swift $HERE/Sources/ClarusKit/ClarusSharedKeychain.swift $HERE/Sources/ClarusKit/ClarusDictionary.swift $HERE/Sources/ClarusKit/SpeechRate.swift $HERE/Sources/ClarusKit/RateMemory.swift $HERE/Sources/ClarusKit/ClarusLog.swift $HERE/Sources/ClarusKit/SSMLRewrite.swift $HERE/Sources/ClarusKit/WordMarkers.swift"
 
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$PLUG/Contents/MacOS"
@@ -103,6 +103,7 @@ for arch in $ARCHS; do
       "$HERE/Sources/App/ContentView.swift" \
       "$HERE/Sources/App/DictionaryView.swift" \
       "$HERE/Sources/App/AboutView.swift" \
+      "$HERE/Sources/App/DeveloperLogView.swift" \
       -framework SwiftUI -framework AVFoundation -framework Foundation -framework Security \
       -L "$B" -lclarus-static \
       -o "$B/Clarus"
