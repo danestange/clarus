@@ -167,7 +167,10 @@ public final class ClarusAudioUnit: AVSpeechSynthesisProviderAudioUnit {
         // VoiceOver's SSML: rate percentages become Clarus words a minute,
         // dB volumes are dropped, a word mark is put before every word.
         let pauseFactor = Double(pauseValue) / 100.0
-        let tailSeconds = 0.060 * pauseFactor
+        // The gap before VoiceOver's next request, as TGSpeechBox and ssi263-speech add it:
+        // 300 ms at 100 %, scaled by the pause setting. VoiceOver cancels it the moment the
+        // user moves on, so a natural stop still separates one item from the next.
+        let tailSeconds = 0.300 * pauseFactor
         var rewrite = SSMLRewrite.rewrite(ssml, rateScale: settings.rateScale, pauseScale: pauseFactor)
         let (percent, source) = RateMemory.shared.percent(explicit: rewrite.ratePercent,
                                                           voice: voiceIdentifier)

@@ -46,8 +46,9 @@ public enum SSMLRewrite {
         public let words: [NSRange]
     }
 
-    /// `pauseScale` multiplies VoiceOver's own `<break time="...">` pauses (1.0 keeps its 60 ms
-    /// and 250 ms gaps between the pieces of an item; breakCompensation below cancels the engine's
+    /// `pauseScale` multiplies VoiceOver's own `<break time="...">` pauses and the 300 ms pause
+    /// after each `</s>` / `</p>` phrase (1.0 keeps the system's 60/250 ms breaks as sent and
+    /// gives phrase ends TGSpeechBox's 300 ms; breakCompensation below cancels the engine's
     /// speed scaling of those pauses so the gap stays the same at every speaking rate).
     /// `rate` is the Clarus rate parameter the caller will speak at when the document carries no
     /// `<prosody rate>`; without it a document with no rate would keep the engine's speed shrinking
@@ -65,9 +66,41 @@ public enum SSMLRewrite {
         // Multiplies break times to undo the engine's speed scaling of pauses, which otherwise
         // shrinks VoiceOver's 60/250 ms gaps to a few milliseconds at fast speaking rates.
         var breakCompensation = rate.map { 1.0 / SpeechRate.pauseFraction(forRate: $0) } ?? 1.0
+        // A pending pause is emitted as a <break> before the next text or closing tag. Consecutive
+        // boundaries with no text between them (VoiceOver sends `</s><s><break time="800ms"/></s>`)
+        // fold into one gap, the longer pause winning, as TGSpeechBox does.
+        var pendingPause: Double? = nil
 
         func emit(_ s: String) { out.append(contentsOf: s.utf16) }
         func emitUnits(_ range: Range<Int>) { out.append(contentsOf: units[range]) }
+        func addPause(_ ms: Double) {
+            if let old = pendingPause { pendingPause = max(old, ms) }
+            else { pendingPause = ms }
+        }
+        func flushPause() {
+            guard let ms = pendingPause else { return }
+            pendingPause = nil
+            emit(String(format: "<break time=\"%.1fms\"/>", ms * breakCompensation))
+        }
+        // A phrase closed with </s> or </p> gets TGSpeechBox's 300 ms sentence gap at 100 %.
+        let sentencePauseMs = 300.0 * pauseScale
+        func isSentenceTag(_ lower: String, closing: Bool) -> Bool {
+            let prefix = closing ? "</" : "<"
+            guard lower.hasPrefix(prefix) else { return false }
+            let start = lower.index(lower.startIndex, offsetBy: prefix.count)
+            let rest = lower[start...]
+            for name in ["s", "p", "sentence", "paragraph"] {
+                if rest.hasPrefix(name) {
+                    let tail = rest.dropFirst(name.count)
+                    if tail.isEmpty { return true }
+                    let c = tail.first!
+                    if c == ">" || c == "/" || c == " " || c == "\t" || c == "\n" || c == "\r" {
+                        return true
+                    }
+                }
+            }
+            return false
+        }
 
         var i = 0
         while i < n {
@@ -81,6 +114,7 @@ public enum SSMLRewrite {
                 let end = gt + 1
 
                 if lower.hasPrefix("</prosody") {
+                    flushPause()
                     if let drop = stack.popLast(), drop {
                         // dropped together with its opening tag
                     } else {
@@ -90,28 +124,45 @@ public enum SSMLRewrite {
                     continue
                 }
 
-                if (pauseScale != 1.0 || breakCompensation != 1.0)
-                    && lower.hasPrefix("<break") && isBoundary(after: 6, in: lower) {
+                // VoiceOver's sentence tags: each phrase closes with a pause that Clarus's own
+                // `</s>` annotation would shrink with the speaking rate. Drop the tags and add
+                // the pause through the compensated <break> path instead.
+                if isSentenceTag(lower, closing: false) {
+                    i = end
+                    continue
+                }
+                if isSentenceTag(lower, closing: true) {
+                    addPause(sentencePauseMs)
+                    i = end
+                    continue
+                }
+
+                // Any other closing tag closes its element: put a pending pause inside it.
+                if lower.hasPrefix("</") {
+                    flushPause()
+                    emitUnits(i..<end)
+                    i = end
+                    continue
+                }
+
+                if lower.hasPrefix("<break") && isBoundary(after: 6, in: lower) {
                     let selfClosing = lower.hasSuffix("/>")
                     let dropLast = selfClosing ? 2 : 1
                     let innerStart = i + 6
                     let innerEnd = end - dropLast
                     let inner = innerEnd > innerStart
                         ? String(decoding: units[innerStart..<innerEnd], as: UTF16.self) : ""
-                    var scaled = false
-                    var attrs = parseAttributes(inner)
-                    for k in attrs.indices where attrs[k].name.lowercased() == "time" {
-                        if let ms = milliseconds(attrs[k].value) {
-                            attrs[k].value = String(format: "%.1fms",
-                                                    ms * pauseScale * breakCompensation)
-                            scaled = true
+                    var found = false
+                    let attrs = parseAttributes(inner)
+                    for a in attrs where a.name.lowercased() == "time" {
+                        if let ms = milliseconds(a.value) {
+                            addPause(ms * pauseScale)
+                            found = true
                         }
                     }
-                    if scaled {
-                        emit("<break")
-                        for a in attrs { emit(" \(a.name)=\"\(a.value)\"") }
-                        emit(selfClosing ? "/>" : ">")
-                    } else {
+                    if !found {
+                        // A break with no readable time= (strength= or nothing): keep as sent.
+                        flushPause()
                         emitUnits(i..<end)
                     }
                     i = end
@@ -172,6 +223,14 @@ public enum SSMLRewrite {
             // Clarus to decode.
             var k = i
             while k < n && units[k] != 0x3C { k += 1 }
+            // White space between tags does not end a run of boundaries: VoiceOver's next
+            // <break> or sentence tag folds into the pending pause.
+            var onlySpace = true
+            for q in i..<k {
+                let u = units[q]
+                if u != 0x20 && u != 0x09 && u != 0x0A && u != 0x0D { onlySpace = false; break }
+            }
+            if !onlySpace { flushPause() }
             var p = i
             while p < k {
                 let (c, len) = decodeChar(units, p, k)
@@ -193,6 +252,7 @@ public enum SSMLRewrite {
             i = k
         }
 
+        flushPause()
         return Result(ssml: String(decoding: out, as: UTF16.self),
                       ratePercent: ratePercent,
                       volumeRatio: volumeRatio,
