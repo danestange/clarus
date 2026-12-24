@@ -184,6 +184,10 @@ struct ContentView: View {
                     .onChange(of: wideband) { _ in saveSettings() }
                 Text("VoiceOver picks up a new sample rate when it next starts.")
                     .font(.caption).foregroundColor(.secondary)
+                #if os(iOS)
+                Text("Shared settings: \(ClarusSettings.sharedChannelDescription)")
+                    .font(.caption).foregroundColor(.secondary)
+                #endif
 
                 if !status.isEmpty {
                     Text(status).font(.caption).foregroundColor(.secondary)

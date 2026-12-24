@@ -5,6 +5,7 @@
  * the app and its extension share a keychain item instead. All methods return
  * false / nil when neither the profile nor the keychain group allows it.
  */
+import Darwin
 import Foundation
 import Security
 
@@ -13,11 +14,22 @@ public enum ClarusSharedKeychain {
 
     /// The team prefix from this process's application-identifier entitlement, or from the
     /// embedded provisioning profile, or nil where there is neither (ad-hoc macOS, simulator).
+    /// SecTask is declared on macOS but not in the iOS SDK, so call it through dlsym where it
+    /// exists; the entitlement is the only way the free-Apple-ID extension can learn its team.
     static let teamPrefix: String? = {
-        if let task = SecTaskCreateFromSelf(nil) {
-            if let id = SecTaskCopyValueForEntitlement(task, "application-identifier" as CFString, nil) as? String,
-               let team = id.split(separator: ".").first {
-                return String(team)
+        typealias CreateFn = @convention(c) (CFAllocator?) -> OpaquePointer?
+        typealias ValueFn = @convention(c) (OpaquePointer, CFString, UnsafeMutablePointer<Unmanaged<CFError>?>?) -> Unmanaged<CFTypeRef>?
+        let rtldDefault = UnsafeMutableRawPointer(bitPattern: -2)
+        if let s1 = dlsym(rtldDefault, "SecTaskCreateFromSelf"),
+           let s2 = dlsym(rtldDefault, "SecTaskCopyValueForEntitlement") {
+            let create = unsafeBitCast(s1, to: CreateFn.self)
+            let value = unsafeBitCast(s2, to: ValueFn.self)
+            if let task = create(nil) {
+                defer { Unmanaged<AnyObject>.fromOpaque(UnsafeRawPointer(task)).release() }
+                if let id = value(task, "application-identifier" as CFString, nil)?.takeRetainedValue() as? String,
+                   let team = id.split(separator: ".").first {
+                    return String(team)
+                }
             }
         }
         var urls: [URL] = []
