@@ -60,6 +60,7 @@ public enum SSMLRewrite {
         var out: [UInt16] = []
         out.reserveCapacity(n + n / 8)
         var stack: [Bool] = []            // per open <prosody>: true if its tag was dropped
+        var sayAsStack: [Bool] = []       // per open <say-as>: true if its tag was dropped
         var ratePercent: Double?
         var volumeRatio = 1.0
         var words: [NSRange] = []
@@ -133,6 +134,47 @@ public enum SSMLRewrite {
                 }
                 if isSentenceTag(lower, closing: true) {
                     addPause(sentencePauseMs)
+                    i = end
+                    continue
+                }
+
+                if lower.hasPrefix("</say-as") && isBoundary(after: 8, in: lower) {
+                    let drop = sayAsStack.popLast() ?? false
+                    flushPause()
+                    if !drop { emitUnits(i..<end) }
+                    i = end
+                    continue
+                }
+
+                // Clarus refuses an unknown say-as kind outright (VoiceOver sends time and url,
+                // which make the whole document invalid). Unwrap those, keeping the text; pass
+                // the kinds Clarus understands.
+                if lower.hasPrefix("<say-as") && isBoundary(after: 7, in: lower) {
+                    let selfClosing = lower.hasSuffix("/>")
+                    let dropLast = selfClosing ? 2 : 1
+                    let innerStart = i + 7
+                    let innerEnd = end - dropLast
+                    let inner = innerEnd > innerStart
+                        ? String(decoding: units[innerStart..<innerEnd], as: UTF16.self) : ""
+                    let attrs = parseAttributes(inner)
+                    let kind = attrs.first { $0.name.lowercased() == "interpret-as" }?
+                        .value.lowercased() ?? ""
+                    let supported: Bool = {
+                        switch kind {
+                        case "letters", "digits", "vxml:digits", "cardinal", "vxml:number",
+                             "ordinal", "number", "vxml:phone", "vxml:time", "date",
+                             "vxml:boolean", "vxml:currency", "vxml:date":
+                            return true
+                        default:
+                            return false
+                        }
+                    }()
+                    if supported {
+                        if !selfClosing { sayAsStack.append(false) }
+                        emitUnits(i..<end)
+                    } else if !selfClosing {
+                        sayAsStack.append(true)
+                    }
                     i = end
                     continue
                 }

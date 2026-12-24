@@ -17,7 +17,9 @@ java/com/clarus/tts/
   NativeEngine.java      the JNI declarations and the clarus.h constants
   Voices.java            the 120 voices and ISO-639/3166 matching (eng/USA -> en-US)
   Settings.java          SharedPreferences and the rate percent -> Clarus rate curve (same as Apple)
-  SettingsActivity.java  settings screen, per-voice profiles, Speak/Stop test
+  DevLog.java            shared developer log (device-protected storage, 512 KB cap)
+  LogActivity.java       view, copy, share and clear the developer log
+  SettingsActivity.java  settings screen, per-voice profiles, Speak/Stop test, Developer logging toggle
   DictionaryActivity.java  user dictionary editor (per language)
   DictionaryStore.java   dictionary file in device-protected storage
   VoiceDataActivity.java answers CHECK_TTS_DATA / GET_SAMPLE_TEXT / INSTALL_TTS_DATA
@@ -72,6 +74,17 @@ ClarusService: synthesized voice=ja-JP:adult-male-1 chars=19 samples=75338 hz=22
 
 Those sample counts and peaks are bit-identical to the desktop `clarus` CLI for
 the same voice and rate (checked for English at 100% and 430%, and Japanese).
+
+## Developer logging
+
+Settings has a **Developer** section with **Developer logging** (off by default,
+because the log contains spoken text). When it is on, the TTS service records
+every `onSynthesizeText` request: voice, language, Android rate/pitch, text,
+all shared settings, clarity/pause/rate mapping, bytes handed to the framework,
+first-chunk and total times, and whether it completed or was stopped. The app
+records settings changes and Speak tests. **Developer log...** opens the viewer
+with Refresh, Copy, Share and Clear; the file is `clarus-developer.log` in
+device-protected app storage and has no size limit while logging is on.
 
 ## Behaviour
 

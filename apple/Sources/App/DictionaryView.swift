@@ -63,12 +63,16 @@ struct DictionaryView: View {
         newWord = ""
         newSays = ""
         message = "Added \"\(word)\"."
+        ClarusLog.log("app dictionary[\(languageTag)] add \"\(word)\" -> \"\(says)\" (entries=\(entries.count))",
+                      enabled: ClarusSettings.load().loggingEnabled, tag: "app")
     }
 
     private func remove(_ word: String) {
         entries.removeValue(forKey: word)
         ClarusDictionaryStore.setEntries(entries, for: languageTag)
         message = "Removed \"\(word)\"."
+        ClarusLog.log("app dictionary[\(languageTag)] remove \"\(word)\" (entries=\(entries.count))",
+                      enabled: ClarusSettings.load().loggingEnabled, tag: "app")
     }
 
     /// Speaks the word with the dictionary, and shows how Clarus reads it.
@@ -79,5 +83,8 @@ struct DictionaryView: View {
         message = "\"\(word)\" reads: \(phonemes)"
         let samples = synth.render(word, ssml: false, sampleRate: 22050).samples
         player.play(samples)
+        ClarusLog.log("app dictionary[\(languageTag)] listen \"\(word)\" phonemes=\(phonemes) "
+                      + ClarusLog.audioSummary(samples, sampleRate: 22050, label: "audio"),
+                      enabled: ClarusSettings.load().loggingEnabled, tag: "app")
     }
 }

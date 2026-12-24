@@ -91,6 +91,7 @@ struct ContentView: View {
     @State private var builtinDictionary = true
     @State private var sampleRate: Int = 22050
     @State private var wideband = true
+    @State private var loggingEnabled = false
     @State private var status: String = ""
 
     var body: some View {
@@ -103,7 +104,18 @@ struct ContentView: View {
         }
         .padding()
         .frame(minWidth: 560, minHeight: 640)
-        .onAppear { loadSettings() }
+        .onAppear {
+            loadSettings()
+            let fresh = ClarusSettings.load()
+            if fresh.loggingEnabled {
+                ClarusLog.log("app launched: \(DeveloperLogSection.appInfo) "
+                              + "shared=\(ClarusSettings.sharedChannelDescription) "
+                              + "voices=\(Self.allVoices.count) log=\(ClarusLog.path)\n"
+                              + "extension status: \(ClarusLog.extensionStatus())\n"
+                              + "settings: \(ClarusLog.settingsSummary(fresh))",
+                              enabled: true, tag: "app")
+            }
+        }
     }
 
     private var speakTab: some View {
@@ -189,6 +201,9 @@ struct ContentView: View {
                     .font(.caption).foregroundColor(.secondary)
                 #endif
 
+                Divider()
+                DeveloperLogSection(loggingEnabled: $loggingEnabled, onChange: saveSettings)
+
                 if !status.isEmpty {
                     Text(status).font(.caption).foregroundColor(.secondary)
                 }
@@ -218,6 +233,7 @@ struct ContentView: View {
         builtinDictionary = s.builtinDictionary
         sampleRate = s.effectiveSampleRate
         wideband = s.wideband
+        loggingEnabled = s.loggingEnabled
     }
 
     /// The current controls as a settings record.
@@ -237,12 +253,17 @@ struct ContentView: View {
         s.builtinDictionary = builtinDictionary
         s.sampleRate = sampleRate
         s.wideband = wideband
+        s.loggingEnabled = loggingEnabled
         return s
     }
 
     private func saveSettings() {
-        if ClarusSettings.save(currentSettings()) {
+        let s = currentSettings()
+        if ClarusSettings.save(s) {
             status = "Settings saved. They apply the next time the voice speaks."
+            if s.loggingEnabled {
+                ClarusLog.log("app settings saved: \(ClarusLog.settingsSummary(s))", enabled: true, tag: "app")
+            }
         } else {
             status = "Settings could not be saved: this build has no writable shared settings folder (a free Apple ID gives no App Groups). In VoiceOver, pick a voice ending in Fast pauses or Long pauses to change the pauses."
         }
@@ -271,5 +292,12 @@ struct ContentView: View {
         let collected = synth.render(text, ssml: false, sampleRate: hz, wideband: s.wideband)
         player.play(collected.samples, sampleRate: Double(hz))
         status = "Speaking with \(info.displayName) (\(info.languageTag)) at \(hz) Hz"
+        if s.loggingEnabled {
+            ClarusLog.log("app preview speak voice=\(info.identifier) tag=\(info.languageTag) hz=\(hz)\n"
+                          + "settings: \(ClarusLog.settingsSummary(s))\n"
+                          + "text: \(text)\n"
+                          + ClarusLog.audioSummary(collected.samples, sampleRate: Double(hz), label: "preview"),
+                          enabled: true, tag: "app")
+        }
     }
 }

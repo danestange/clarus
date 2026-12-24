@@ -22,10 +22,6 @@ public enum ClarusDictionaryStore {
            let d = try? JSONDecoder().decode([String: [String: String]].self, from: data) {
             return d
         }
-        if let data = ClarusSharedKeychain.read("dictionary"),
-           let d = try? JSONDecoder().decode([String: [String: String]].self, from: data) {
-            return d
-        }
         return [:]
     }
 
@@ -33,9 +29,7 @@ public enum ClarusDictionaryStore {
         guard let data = try? JSONEncoder().encode(dictionary) else { return }
         if ClarusSettings.appGroupWritable, let url = fileURL {
             try? data.write(to: url, options: .atomic)
-            return
         }
-        ClarusSharedKeychain.write("dictionary", data)
     }
 
     public static func entries(for language: String) -> [String: String] {

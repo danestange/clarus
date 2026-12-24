@@ -62,6 +62,9 @@ public enum ClarusSettings {
         public var sampleRate: Int = 22050
         public var wideband: Bool = true        // above 11025 Hz: add the top band
 
+        // Developer
+        public var loggingEnabled: Bool = false // write requests/audio diagnostics to the shared log
+
         public init() {}
 
         // Missing keys take their defaults, so an older settings file still loads.
@@ -82,6 +85,7 @@ public enum ClarusSettings {
             builtinDictionary = try d.decodeIfPresent(Bool.self, forKey: .builtinDictionary) ?? def.builtinDictionary
             sampleRate = try d.decodeIfPresent(Int.self, forKey: .sampleRate) ?? def.sampleRate
             wideband = try d.decodeIfPresent(Bool.self, forKey: .wideband) ?? def.wideband
+            loggingEnabled = try d.decodeIfPresent(Bool.self, forKey: .loggingEnabled) ?? def.loggingEnabled
         }
 
         /// The sample rate to use, falling back to 22050 for a value the engine
@@ -118,20 +122,12 @@ public enum ClarusSettings {
         }
     }()
 
-    /// Whether settings can reach the voice extension: the App Group folder, or a shared
-    /// keychain item on a free-Apple-ID build. False means the extension offers pause presets
-    /// as voices instead of reading the app's slider.
-    public static var sharedAvailable: Bool { appGroupWritable || ClarusSharedKeychain.available }
+    /// Whether settings can reach the voice extension: the App Group folder.
+    public static var sharedAvailable: Bool { appGroupWritable }
 
-    /// Short description of how the app shares settings with the voice extension (for the app's
-    /// settings screen on iOS, where a free Apple ID has no App Group).
+    /// Short description of how the app shares settings with the voice extension.
     public static var sharedChannelDescription: String {
-        if appGroupWritable { return "App Group" }
-        if ClarusSharedKeychain.available { return "Keychain" }
-        if ClarusSharedKeychain.teamPrefix != nil {
-            return "not shared: keychain group \(ClarusSharedKeychain.accessGroup ?? "-") refused"
-        }
-        return "not shared: no team prefix (pause presets only)"
+        appGroupWritable ? "App Group" : "not shared: no writable App Group"
     }
 
     public static func load() -> Values {
@@ -139,28 +135,22 @@ public enum ClarusSettings {
            let v = try? JSONDecoder().decode(Values.self, from: data) {
             return v
         }
-        if let data = ClarusSharedKeychain.read("settings"),
-           let v = try? JSONDecoder().decode(Values.self, from: data) {
-            return v
-        }
         return Values()
     }
 
-    /// Writes the settings; true if they reached storage. False means the app has neither the
-    /// App Group container nor the shared keychain item (an ad-hoc macOS build or a free Apple ID).
+    /// Writes the settings to the App Group file. True if they were saved.
     @discardableResult
     public static func save(_ v: Values) -> Bool {
         guard let data = try? JSONEncoder().encode(v) else { return false }
-        if appGroupWritable, let url = fileURL {
-            do {
-                try FileManager.default.createDirectory(at: url.deletingLastPathComponent(),
-                                                        withIntermediateDirectories: true)
-                try data.write(to: url, options: .atomic)
-                return true
-            } catch {
-                NSLog("ClarusSettings: save to %@ failed: %@", url.path, String(describing: error))
-            }
+        guard appGroupWritable, let url = fileURL else { return false }
+        do {
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(),
+                                                    withIntermediateDirectories: true)
+            try data.write(to: url, options: .atomic)
+            return true
+        } catch {
+            NSLog("ClarusSettings: save to %@ failed: %@", url.path, String(describing: error))
+            return false
         }
-        return ClarusSharedKeychain.write("settings", data)
     }
 }

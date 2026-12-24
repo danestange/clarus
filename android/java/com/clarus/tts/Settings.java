@@ -65,6 +65,10 @@ final class Settings {
         return p.getBoolean("builtinDictionary", true);
     }
 
+    static boolean developerLogging(SharedPreferences p) {
+        return p.getBoolean(DevLog.KEY, false);
+    }
+
     // ---- Rate: Android's speed percent (100 = normal) to Clarus's rate parameter ----
     // The same curve as the Apple side (SpeechRate.swift), itself from ReLoq-Apple:
     // VoiceOver's slider maps 0..100% to the lower half and 100..400% to the upper half,

@@ -150,6 +150,43 @@ public class SettingsActivity extends Activity {
         about.setText("About Clarus...");
         about.setOnClickListener(v -> startActivity(new Intent(this, AboutActivity.class)));
         root.addView(about);
+
+        // ---- developer ----
+        addHeader("Developer");
+        addText("Developer logging records every speech request, setting, timing and rendered audio summary. "
+                + "It contains the text Clarus speaks, so it is off by default. While logging is on it has no size limit; "
+                + "turn it off to stop writing, or use Clear in the log screen to empty it.");
+        CheckBox devLog = new CheckBox(this);
+        devLog.setText("Developer logging");
+        devLog.setChecked(Settings.developerLogging(prefs));
+        devLog.setOnCheckedChangeListener((b, checked) -> {
+            prefs.edit().putBoolean(DevLog.KEY, checked).apply();
+            if (checked) {
+                String info;
+                try {
+                    android.content.pm.PackageInfo pi = getPackageManager()
+                            .getPackageInfo(getPackageName(), 0);
+                    info = "Clarus " + pi.versionName + " (" + pi.versionCode + ")";
+                } catch (Exception e) {
+                    info = "Clarus";
+                }
+                DevLog.log(this, "app", "developer logging enabled: " + info + "\nsettings: "
+                        + DevLog.settingsSummary(prefs));
+            }
+        });
+        root.addView(devLog);
+        Button openLog = new Button(this);
+        openLog.setText("Developer log...");
+        openLog.setOnClickListener(v -> startActivity(new Intent(this, LogActivity.class)));
+        root.addView(openLog);
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        if (DevLog.enabled(this)) {
+            DevLog.log(this, "app", "settings screen: " + DevLog.settingsSummary(prefs));
+        }
     }
 
     @Override
@@ -168,6 +205,9 @@ public class SettingsActivity extends Activity {
         tts.setLanguage(Locale.US);
         int r = tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "clarus-test");
         status.setText(r == TextToSpeech.SUCCESS ? "Speaking..." : "Speak failed.");
+        if (DevLog.enabled(this)) {
+            DevLog.log(this, "app", "speak test result=" + r + " text: " + text);
+        }
     }
 
     // ---- UI helpers ----

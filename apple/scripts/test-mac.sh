@@ -30,6 +30,7 @@ swiftc -O -target "$ARCH-apple-macos$MINVER" -sdk "$SDK" -module-name ClarusAppl
   "$HERE/Sources/ClarusKit/ClarusDictionary.swift" \
   "$HERE/Sources/ClarusKit/SpeechRate.swift" \
   "$HERE/Sources/ClarusKit/RateMemory.swift" \
+  "$HERE/Sources/ClarusKit/ClarusLog.swift" \
   "$HERE/Sources/ClarusKit/SSMLRewrite.swift" \
   "$HERE/Sources/ClarusKit/WordMarkers.swift" \
   "$HERE/Tests/main.swift" \
