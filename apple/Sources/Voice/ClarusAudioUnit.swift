@@ -137,9 +137,8 @@ public final class ClarusAudioUnit: AVSpeechSynthesisProviderAudioUnit {
         let info = entry.info
         let pauseValue: Int32 = max(50, min(250, settings.pauseScale))
         let gaps = SSMLRewrite.GapSettings(
-            nameRoleMs: Double(max(0, min(1000, settings.nameRoleGapMs))),
-            groupMs: Double(max(0, min(2000, settings.groupGapMs))),
-            sentenceMs: Double(max(0, min(2000, settings.sentenceGapMs))))
+            sentenceMs: Double(max(0, min(2000, settings.sentenceGapMs))),
+            inlineBreakScale: Double(max(0, min(300, settings.inlineBreakScale))) / 100.0)
 
         // Voice and language. Kept across requests: the engine carries
         // intonation from one piece VoiceOver sends to the next.
@@ -267,9 +266,8 @@ public final class ClarusAudioUnit: AVSpeechSynthesisProviderAudioUnit {
         if logging {
             var details = "request #\(gen) COMPLETE \(Self.extensionVersion)\n"
             details += "voice=\(info.identifier) display=\(info.displayName) lang=\(info.languageTag) "
-            details += "pauseValue=\(pauseValue) gapsMs=role:\(settings.nameRoleGapMs) "
-                + "group:\(settings.groupGapMs) sentence:\(settings.sentenceGapMs) "
-                + "tail:\(settings.tailGapMs)\n"
+            details += "pauseValue=\(pauseValue) gapsMs=sentence:\(settings.sentenceGapMs) "
+                + "inlineBreak%:\(settings.inlineBreakScale) tail:\(settings.tailGapMs)\n"
             details += "settings: \(ClarusLog.settingsSummary(settings))\n"
             details += "ratePercent=\(String(format: "%.1f", percent)) source=\(source) "
             details += "clarusRate=\(rate) wpm=\(SpeechRate.wpm(forPercent: percent, scale: settings.rateScale)) "

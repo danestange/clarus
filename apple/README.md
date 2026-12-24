@@ -209,16 +209,15 @@ the voice list, settings defaults and the shared developer log (86 checks).
   processes. Settings (the voice parameters default to the voice's own):
   - speaking: rate scale (× VoiceOver's rate), clarity (0 natural, 1 crisp
     consonants, 2 full clarity), punctuation pauses (50-250% of Clarus's own
-    comma and phrase pauses, `CLARUS_PARAM_PAUSE_SCALE`), and independent
-    VoiceOver gap sliders in milliseconds: name to role (default 60 ms, e.g.
-    "Settings" to "button"), between groups (default 250 ms; the 200 ms break
-    scales with it), sentence/phrase gap (default 300 ms, after `</s>`/`</p>`),
-    and after-item tail (default 300 ms, before VoiceOver's next request).
-    VoiceOver's own hint delay is a VoiceOver setting and follows the item.
-    The App Group the signed build grants is discovered from the embedded
-    provisioning profile and the application-identifier entitlement
-    (`ClarusSharedKeychain` now only does that discovery; there is no keychain
-    storage);
+    comma and phrase pauses, `CLARUS_PARAM_PAUSE_SCALE`), and VoiceOver gap
+    sliders: phrase/item gap (default 300 ms, after `</s>`/`</p>`, which on
+    iOS includes an item's name and role), inline break scale (default 100% of
+    VoiceOver's 100/200 ms `<break>` values), and after-item tail (default
+    300 ms, before VoiceOver's next request). VoiceOver's own hint delay is a
+    VoiceOver setting and follows the item. The App Group the signed build
+    grants is discovered from the embedded provisioning profile and the
+    application-identifier entitlement (`ClarusSharedKeychain` now only does
+    that discovery; there is no keychain storage);
   - the voice's parameters: pitch, inflection (pitch range), volume, head
     size, roughness, breathiness;
   - reading: expand abbreviations, read four-digit years as years, built-in

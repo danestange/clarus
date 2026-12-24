@@ -46,20 +46,17 @@ public enum SSMLRewrite {
         public let words: [NSRange]
     }
 
-    /// Independent VoiceOver gap lengths in milliseconds. The original VoiceOver break values
-    /// are scaled proportionally to these: a 60 ms name -> role break becomes `nameRoleMs`
-    /// (and any break up to 100 ms scales with it), a 250 ms group break becomes `groupMs`
-    /// (200 ms scales with it), and a `</s>` / `</p>` phrase end becomes `sentenceMs`.
-    /// breakCompensation below cancels the engine's speed scaling of those pauses so the gap
-    /// stays the same at every speaking rate.
+    /// VoiceOver gap settings: `sentenceMs` is the gap between `</s>` / `</p>` phrases (iOS
+    /// VoiceOver sends each item part, including its name and role, as its own sentence);
+    /// `inlineBreakScale` multiplies inline `<break>` values (100 keeps VoiceOver's 100 ms and
+    /// 200 ms breaks). breakCompensation below cancels the engine's speed scaling of those
+    /// pauses so the gap stays the same at every speaking rate.
     public struct GapSettings: Equatable {
-        public var nameRoleMs: Double = 60
-        public var groupMs: Double = 250
         public var sentenceMs: Double = 300
-        public init(nameRoleMs: Double = 60, groupMs: Double = 250, sentenceMs: Double = 300) {
-            self.nameRoleMs = nameRoleMs
-            self.groupMs = groupMs
+        public var inlineBreakScale: Double = 1.0
+        public init(sentenceMs: Double = 300, inlineBreakScale: Double = 1.0) {
             self.sentenceMs = sentenceMs
+            self.inlineBreakScale = inlineBreakScale
         }
     }
 
@@ -263,16 +260,7 @@ public enum SSMLRewrite {
                     let attrs = parseAttributes(inner)
                     for a in attrs where a.name.lowercased() == "time" {
                         if let ms = milliseconds(a.value) {
-                            // Short VoiceOver breaks (name -> role, 60 ms) scale to nameRoleMs;
-                            // longer group breaks (250 ms, and the 200 ms ellipsis break) scale
-                            // to groupMs. The original proportions are kept.
-                            let target: Double
-                            if ms <= 100.0 {
-                                target = max(0.0, gaps.nameRoleMs) * (Double(ms) / 60.0)
-                            } else {
-                                target = max(0.0, gaps.groupMs) * (Double(ms) / 250.0)
-                            }
-                            addPause(target)
+                            addPause(max(0.0, Double(ms) * gaps.inlineBreakScale))
                             found = true
                         }
                     }
