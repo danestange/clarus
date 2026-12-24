@@ -346,6 +346,8 @@ tools/dev/sync-upstream.sh --no-apps  # only fetch, rebase and test
 
 It rebases instead of merging, so upstream's history is never rewritten. The one conflict that happens regularly (`tests/selfhash/en-voice-between-pieces.tsv`) is resolved and re-recorded automatically; any other conflict stops and names the file. `--push` only pushes to `origin`, the fork.
 
+On GitHub, [`.github/workflows/sync-upstream.yml`](.github/workflows/sync-upstream.yml) does this daily at 01:41 UTC without any machine of yours: it rebases and tests new upstream commits, pushes them and starts the nightly. It opens an issue listing the commits that arrived and flags any file this fork also patches (so if upstream's version does something better, the matching fork commit can be dropped). If a conflict or test fails, it stops before pushing and opens an issue with the red run's link instead.
+
 ## Repository Layout
 
 - **`include/`:** The public C header (`clarus.h`) and the deprecated ECI header (`eci.h`).

@@ -1,6 +1,8 @@
 # Daily upstream sync: fetch Mudb0y/clarus, rebase this fork's commits on top, test the engine on
-# Linux and push. On any conflict or test failure it stops before pushing (the run goes red and
-# GitHub emails the owner). The nightly workflow then rebuilds and publishes everything.
+# Linux and push. On any conflict or test failure it stops before pushing and opens an issue (the
+# run goes red and GitHub emails the owner). When it succeeds, it opens an issue with the upstream
+# commits that arrived and flags any that touch files this fork also patches. The nightly workflow
+# then rebuilds and publishes everything.
 name: sync-upstream
 
 on:
@@ -10,6 +12,7 @@ on:
 
 permissions:
   contents: write
+  issues: write
 
 concurrency:
   group: sync-upstream
@@ -34,11 +37,26 @@ jobs:
       - name: Anything new upstream?
         id: check
         run: |
+          set -eu
           git remote add upstream https://github.com/Mudb0y/clarus.git
           git fetch upstream main
           n=$(git rev-list --count HEAD..upstream/main)
           echo "new=$n" >> "$GITHUB_OUTPUT"
           echo "$n new upstream commits"
+          git log --reverse --format='- %h %s ([commit](https://github.com/Mudb0y/clarus/commit/%H))' \
+            HEAD..upstream/main > "$RUNNER_TEMP/upstream-commits.md"
+          git log --name-only --pretty=format: HEAD..upstream/main \
+            | grep -v '^$' | sort -u > "$RUNNER_TEMP/upstream-files.txt"
+          # Files and folders this fork patches: an upstream change there may overlap or beat ours.
+          grep -E '^(build\.zig|include/clarus\.h|src/(api|engine|text|model|utt)/|tools/dev/size-baseline\.json|tests/selfhash/en-voice-between-pieces\.tsv|apple/|android/|\.github/workflows/)' \
+            "$RUNNER_TEMP/upstream-files.txt" > "$RUNNER_TEMP/overlap.txt" || true
+          if [ -s "$RUNNER_TEMP/overlap.txt" ]; then
+            echo "overlap=yes" >> "$GITHUB_OUTPUT"
+            echo "overlap files:"
+            cat "$RUNNER_TEMP/overlap.txt"
+          else
+            echo "overlap=no" >> "$GITHUB_OUTPUT"
+          fi
       - name: Sync (tools/dev/sync-upstream.sh --no-apps --push)
         if: steps.check.outputs.new != '0'
         env:
@@ -47,3 +65,54 @@ jobs:
           git config user.name "Dane Stange"
           git config user.email "56773651+danestange@users.noreply.github.com"
           tools/dev/sync-upstream.sh --no-apps --push
+      - name: Open an issue with the new upstream commits
+        if: steps.check.outputs.new != '0' && success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          N: ${{ steps.check.outputs.new }}
+          OVERLAP: ${{ steps.check.outputs.overlap }}
+        run: |
+          {
+            echo "**$N new commit(s) from [Mudb0y/clarus](https://github.com/Mudb0y/clarus) were rebased in and pushed.**"
+            echo
+            echo "The nightly workflow rebuilds and publishes the apps automatically."
+            echo
+            cat "$RUNNER_TEMP/upstream-commits.md"
+            echo
+            if [ "$OVERLAP" = yes ]; then
+              echo "### Worth a look: Mudb0y changed files this fork also patches"
+              echo
+              echo '```'
+              cat "$RUNNER_TEMP/overlap.txt"
+              echo '```'
+              echo
+              echo "If his version does it better, ask Pi to drop our matching commit and use his."
+            fi
+          } > "$RUNNER_TEMP/issue.md"
+          gh issue create --repo "$GITHUB_REPOSITORY" \
+            --title "Upstream sync $(date -u +%F): $N new commits" --body-file "$RUNNER_TEMP/issue.md"
+      - name: Open an issue if the sync stopped
+        if: failure() && steps.check.outputs.new != '0'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          N: ${{ steps.check.outputs.new }}
+        run: |
+          {
+            echo "The sync with Mudb0y/clarus stopped before pushing anything: a conflict or a test failed."
+            echo
+            echo "Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+            echo
+            echo "Your working fork is unchanged. Ask Pi to look at the red run."
+            echo
+            echo "New upstream commits:"
+            cat "$RUNNER_TEMP/upstream-commits.md"
+            if [ -s "$RUNNER_TEMP/overlap.txt" ]; then
+              echo
+              echo "Files both changed:"
+              echo '```'
+              cat "$RUNNER_TEMP/overlap.txt"
+              echo '```'
+            fi
+          } > "$RUNNER_TEMP/issue.md"
+          gh issue create --repo "$GITHUB_REPOSITORY" \
+            --title "Upstream sync blocked $(date -u +%F): $N new commits" --body-file "$RUNNER_TEMP/issue.md"
