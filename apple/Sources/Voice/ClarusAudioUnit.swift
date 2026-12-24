@@ -168,10 +168,16 @@ public final class ClarusAudioUnit: AVSpeechSynthesisProviderAudioUnit {
         // dB volumes are dropped, a word mark is put before every word.
         let pauseFactor = Double(pauseValue) / 100.0
         let tailSeconds = 0.060 * pauseFactor
-        let rewrite = SSMLRewrite.rewrite(ssml, rateScale: settings.rateScale, pauseScale: pauseFactor)
+        var rewrite = SSMLRewrite.rewrite(ssml, rateScale: settings.rateScale, pauseScale: pauseFactor)
         let (percent, source) = RateMemory.shared.percent(explicit: rewrite.ratePercent,
                                                           voice: voiceIdentifier)
         let rate = SpeechRate.clarusRate(forPercent: percent, scale: settings.rateScale)
+        if rewrite.ratePercent == nil {
+            // The document gave no rate, so the engine rate comes from RateMemory; compensate its
+            // break shrinking for that rate too (iOS VoiceOver sends requests with no prosody):
+            rewrite = SSMLRewrite.rewrite(ssml, rateScale: settings.rateScale,
+                                          pauseScale: pauseFactor, rate: rate)
+        }
 
         // The eight voice parameters: the user's value, or the voice's own.
         let ownVolume = settings.volume >= 0 ? settings.volume : info.volume

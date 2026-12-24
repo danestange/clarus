@@ -49,8 +49,11 @@ public enum SSMLRewrite {
     /// `pauseScale` multiplies VoiceOver's own `<break time="...">` pauses (1.0 keeps its 60 ms
     /// and 250 ms gaps between the pieces of an item; breakCompensation below cancels the engine's
     /// speed scaling of those pauses so the gap stays the same at every speaking rate).
+    /// `rate` is the Clarus rate parameter the caller will speak at when the document carries no
+    /// `<prosody rate>`; without it a document with no rate would keep the engine's speed shrinking
+    /// of its breaks (the iOS VoiceOver case). A `<prosody rate>` in the document wins.
     public static func rewrite(_ original: String, rateScale: Double = 1.0,
-                               pauseScale: Double = 1.0) -> Result {
+                               pauseScale: Double = 1.0, rate: Int32? = nil) -> Result {
         let units = Array(original.utf16)
         let n = units.count
         var out: [UInt16] = []
@@ -61,7 +64,7 @@ public enum SSMLRewrite {
         var words: [NSRange] = []
         // Multiplies break times to undo the engine's speed scaling of pauses, which otherwise
         // shrinks VoiceOver's 60/250 ms gaps to a few milliseconds at fast speaking rates.
-        var breakCompensation = 1.0
+        var breakCompensation = rate.map { 1.0 / SpeechRate.pauseFraction(forRate: $0) } ?? 1.0
 
         func emit(_ s: String) { out.append(contentsOf: s.utf16) }
         func emitUnits(_ range: Range<Int>) { out.append(contentsOf: units[range]) }
