@@ -414,7 +414,9 @@ jobs:
   publish:
     name: Publish
     needs: [version, gather]
-    if: github.ref == 'refs/heads/main'
+    # Run even while upstream's Windows jobs fail: the implicit success() of an if would see the
+    # workflow's failed Windows jobs and skip publishing.
+    if: always() && github.ref == 'refs/heads/main' && needs.version.result == 'success' && needs.gather.result == 'success'
     runs-on: ubuntu-latest
     permissions:
       contents: write
