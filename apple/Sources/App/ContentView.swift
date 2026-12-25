@@ -76,7 +76,6 @@ struct ContentView: View {
     @State private var pauseScale: Double = 100
     @State private var sentenceGapMs: Double = 300
     @State private var inlineBreakScale: Double = 100
-    @State private var tailGapMs: Double = 300
     @State private var pitchDefault = true
     @State private var pitch: Double = 50
     @State private var inflectionDefault = true
@@ -165,11 +164,7 @@ struct ContentView: View {
                     .onChange(of: inlineBreakScale) { _ in saveSettings() }
                 Text("Inline break scale: \(Int(inlineBreakScale))% of VoiceOver's 100/200 ms breaks")
                     .font(.caption)
-                Slider(value: $tailGapMs, in: 0...800, step: 10) { Text("After-item gap") }
-                    .onChange(of: tailGapMs) { _ in saveSettings() }
-                Text("After each item gap: \(Int(tailGapMs)) ms")
-                    .font(.caption)
-                Text("VoiceOver's own hint delay is a VoiceOver setting and is respected after this gap.")
+                Text("VoiceOver's own hint delay and item timing are VoiceOver settings and follow the speech.")
                     .font(.caption).foregroundColor(.secondary)
 
                 Picker("Clarity", selection: $clarity) {
@@ -238,7 +233,6 @@ struct ContentView: View {
         pauseScale = Double(max(50, min(250, s.pauseScale)))
         sentenceGapMs = Double(max(0, min(800, s.sentenceGapMs)))
         inlineBreakScale = Double(max(0, min(300, s.inlineBreakScale)))
-        tailGapMs = Double(max(0, min(800, s.tailGapMs)))
         pitchDefault = s.pitch < 0
         if s.pitch >= 0 { pitch = Double(s.pitch) }
         inflectionDefault = s.inflection < 0
@@ -267,7 +261,6 @@ struct ContentView: View {
         s.pauseScale = Int32(pauseScale)
         s.sentenceGapMs = Int32(sentenceGapMs)
         s.inlineBreakScale = Int32(inlineBreakScale)
-        s.tailGapMs = Int32(tailGapMs)
         s.pitch = pitchDefault ? -1 : Int32(pitch)
         s.inflection = inflectionDefault ? -1 : Int32(inflection)
         s.volume = volumeDefault ? -1 : Int32(volume)

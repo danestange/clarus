@@ -346,7 +346,6 @@ do {
     s.pauseScale = 175
     s.sentenceGapMs = 400
     s.inlineBreakScale = 150
-    s.tailGapMs = 500
     s.pitch = 42
     s.inflection = 30
     s.volume = 65
@@ -371,7 +370,7 @@ do {
     check(migrated.rateScale == 0.8 && migrated.volume == 70 && migrated.pitch == -1
           && migrated.clarity == 0 && migrated.sampleRate == 22050 && migrated.readYears
           && !migrated.loggingEnabled && migrated.sentenceGapMs == 300
-          && migrated.inlineBreakScale == 100 && migrated.tailGapMs == 300,
+          && migrated.inlineBreakScale == 100,
           "old settings file loads with defaults for new keys", "\(migrated)")
 
     // Developer log: off means no writes; on writes a readable, cappable block; clear empties it.

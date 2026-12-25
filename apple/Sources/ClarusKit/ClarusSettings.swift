@@ -45,12 +45,10 @@ public enum ClarusSettings {
         public var clarity: Int32 = 0           // 0 natural, 1 crisp consonants, 2 full clarity
         public var pauseScale: Int32 = 100      // 50..250 % of Clarus's own punctuation and phrase pauses
         // VoiceOver gap controls: the phrase/item gap between <s> parts (this includes an
-        // item's name and role, which iOS VoiceOver sends as separate sentences), the scale
-        // of inline <break> tags (100 keeps VoiceOver's 100/200 ms breaks), and the gap after
-        // each request before VoiceOver's next request.
+        // item's name and role, which iOS VoiceOver sends as separate sentences), and the
+        // scale of inline <break> tags (100 keeps VoiceOver's 100/200 ms breaks).
         public var sentenceGapMs: Int32 = 300
         public var inlineBreakScale: Int32 = 100
-        public var tailGapMs: Int32 = 300
 
         // The eight voice parameters; -1 means the voice's own value.
         public var pitch: Int32 = -1
@@ -83,7 +81,6 @@ public enum ClarusSettings {
             pauseScale = try d.decodeIfPresent(Int32.self, forKey: .pauseScale) ?? def.pauseScale
             sentenceGapMs = try d.decodeIfPresent(Int32.self, forKey: .sentenceGapMs) ?? def.sentenceGapMs
             inlineBreakScale = try d.decodeIfPresent(Int32.self, forKey: .inlineBreakScale) ?? def.inlineBreakScale
-            tailGapMs = try d.decodeIfPresent(Int32.self, forKey: .tailGapMs) ?? def.tailGapMs
             pitch = try d.decodeIfPresent(Int32.self, forKey: .pitch) ?? def.pitch
             inflection = try d.decodeIfPresent(Int32.self, forKey: .inflection) ?? def.inflection
             volume = try d.decodeIfPresent(Int32.self, forKey: .volume) ?? def.volume
