@@ -154,8 +154,10 @@ public final class ClarusAudioUnit: AVSpeechSynthesisProviderAudioUnit {
 
         // VoiceOver's SSML: rate percentages become Clarus words a minute,
         // dB volumes are dropped, a word mark is put before every word.
-        // The gap before VoiceOver's next request (VoiceOver cancels it when the user moves on).
-        let tailSeconds = Double(max(0, min(2000, settings.tailGapMs))) / 1000.0
+        // A short safety tail (60 ms) after the last sound; the gap between VoiceOver
+        // requests is VoiceOver's own scheduling and hint delay. A slider here had no
+        // audible effect and only delayed hints.
+        let tailSeconds = 0.060
         var rewrite = SSMLRewrite.rewrite(ssml, rateScale: settings.rateScale, gaps: gaps)
         let (percent, source) = RateMemory.shared.percent(explicit: rewrite.ratePercent,
                                                           voice: voiceIdentifier)
@@ -267,7 +269,7 @@ public final class ClarusAudioUnit: AVSpeechSynthesisProviderAudioUnit {
             var details = "request #\(gen) COMPLETE \(Self.extensionVersion)\n"
             details += "voice=\(info.identifier) display=\(info.displayName) lang=\(info.languageTag) "
             details += "pauseValue=\(pauseValue) gapsMs=sentence:\(settings.sentenceGapMs) "
-                + "inlineBreak%:\(settings.inlineBreakScale) tail:\(settings.tailGapMs)\n"
+                + "inlineBreak%:\(settings.inlineBreakScale) tailMs:60\n"
             details += "settings: \(ClarusLog.settingsSummary(settings))\n"
             details += "ratePercent=\(String(format: "%.1f", percent)) source=\(source) "
             details += "clarusRate=\(rate) wpm=\(SpeechRate.wpm(forPercent: percent, scale: settings.rateScale)) "
