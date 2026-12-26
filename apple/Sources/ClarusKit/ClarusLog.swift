@@ -100,8 +100,13 @@ public enum ClarusLog {
     public static func clear() {
         lock.lock()
         defer { lock.unlock() }
-        guard let url = resolvedFileURL else { return }
-        try? FileManager.default.removeItem(at: url)
+        if let url = resolvedFileURL {
+            try? FileManager.default.removeItem(at: url)
+        }
+        // Drop any extension chunks not yet merged, so they do not reappear after Clear.
+        for item in ClarusSharedKeychain.items(prefix: relayPrefix) {
+            ClarusSharedKeychain.remove(item.account)
+        }
     }
 
     public static var statusFileURL: URL? {
@@ -233,6 +238,9 @@ public enum ClarusLog {
             return Darwin.write(fd, base, raw.count)
         }
         close(fd)
+        if wrote == data.count {
+            chmod(url.path, 0o666)
+        }
         if wrote != data.count {
             NSLog("Clarus[log] short write at %@ wrote=%d of %d errno=%d", url.path, wrote,
                   data.count, errno)
@@ -273,13 +281,16 @@ public enum ClarusLog {
         lock.unlock()
         var offset = 0
         var chunkIndex = 0
+        var written: [String] = []
         while offset < data.count {
             let end = min(offset + 2048, data.count)
             let account = String(format: "%@%@.%08d.%08d.%06d", relayPrefix, stamp, getpid(), seq, chunkIndex)
             if !ClarusSharedKeychain.write(account, Data(data[offset..<end])) {
                 NSLog("Clarus[log] relay write failed at chunk %d of %d bytes", chunkIndex, data.count)
+                for a in written { ClarusSharedKeychain.remove(a) }
                 return
             }
+            written.append(account)
             offset = end
             chunkIndex += 1
         }
