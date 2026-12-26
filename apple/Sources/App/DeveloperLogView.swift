@@ -110,6 +110,7 @@ struct DeveloperLogSection: View {
     }
 
     private func refreshInfo() {
+        ClarusLog.syncFromRelay()
         let bytes = ClarusLog.byteCount
         let kb = Double(bytes) / 1024.0
         let ext = ClarusLog.extensionStatus()
@@ -164,6 +165,7 @@ struct DeveloperLogViewer: View {
     }
 
     private func load() {
+        ClarusLog.syncFromRelay()
         text = ClarusLog.read()
         copied = false
         let bytes = ClarusLog.byteCount

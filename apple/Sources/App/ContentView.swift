@@ -108,6 +108,7 @@ struct ContentView: View {
         .frame(minWidth: 560, minHeight: 640)
         .onAppear {
             loadSettings()
+            ClarusLog.syncFromRelay()
             let fresh = ClarusSettings.load()
             if fresh.loggingEnabled {
                 ClarusLog.log("app launched: \(DeveloperLogSection.appInfo) "

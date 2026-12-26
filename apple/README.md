@@ -105,8 +105,11 @@ to send it, or **Clear Log** to empty it. The app's log lives in the shared App 
 container (`clarus-developer.log`), or the app's caches folder when there is no App
 Group; the path is shown under the buttons. On a sideloaded free-Apple-ID iPhone iOS
 may deny the extension writing the App Group file; the extension then writes to its
-own `Library/Caches/clarus-developer.log`. With the phone plugged in and unlocked,
-`apple/scripts/pull-phone-log.sh [OUTPUT_FILE]` pulls the extension log and status
+own `Library/Caches/clarus-developer.log` and relays each block in 2 KB chunks through
+the shared keychain (`group.com.clarus.app.<team>`). The app pulls those chunks into
+its own log when it opens or the Developer screen refreshes, so logs work offline
+without the cable. With the phone plugged in and unlocked,
+`apple/scripts/pull-phone-log.sh [OUTPUT_FILE]` also pulls the extension log and status
 over USB with `afcclient` (`brew install libimobiledevice ideviceinstaller`). There is
 no size limit while logging is on: turn the toggle off to stop writing, or Clear Log
 to empty it.

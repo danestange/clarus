@@ -58,6 +58,8 @@ public enum ClarusLog {
     }
 
     private static let lock = NSLock()
+    private static let relayPrefix = "logq."
+    private static var relayCounter = 0
     private static let stampFormatter: ISO8601DateFormatter = {
         let f = ISO8601DateFormatter()
         f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
@@ -131,6 +133,11 @@ public enum ClarusLog {
                                                      withIntermediateDirectories: true)
             try? Data(text.utf8).write(to: url, options: .atomic)
         }
+        if ClarusSharedKeychain.available {
+            _ = ClarusSharedKeychain.write("extension-status", Data(text.utf8))
+        }
+        NSLog("Clarus[voice-status] keychain=%d accessGroup=%@", ClarusSharedKeychain.available ? 1 : 0,
+              ClarusSharedKeychain.accessGroup ?? "nil")
     }
 
     public static func extensionStatus() -> String {
@@ -139,6 +146,10 @@ public enum ClarusLog {
                let text = String(data: data, encoding: .utf8), !text.isEmpty {
                 return text
             }
+        }
+        if let data = ClarusSharedKeychain.read("extension-status"),
+           let text = String(data: data, encoding: .utf8), !text.isEmpty {
+            return text
         }
         return "(no extension status yet)"
     }
@@ -154,6 +165,8 @@ public enum ClarusLog {
         if !FileManager.default.fileExists(atPath: url.path) {
             try? Data("(Clarus developer log: no entries yet)\n".utf8).write(to: url)
         }
+        // Let the other process append even if the sandbox uses POSIX file ownership.
+        chmod(url.path, 0o666)
         return url
     }
 
@@ -244,6 +257,53 @@ public enum ClarusLog {
         #endif
     }
 
+    /// Publisher used by the extension when its App Group write is denied: split the block into
+    /// small keychain chunks the app can pull and append to its own App Group log.
+    private static func publishRelay(_ block: String) {
+        guard ClarusSharedKeychain.available else {
+            NSLog("Clarus[log] relay unavailable: keychain accessGroup=%@",
+                  ClarusSharedKeychain.accessGroup ?? "nil")
+            return
+        }
+        let data = Data(block.utf8)
+        let stamp = String(format: "%020.6f", Date().timeIntervalSince1970)
+        lock.lock()
+        relayCounter += 1
+        let seq = relayCounter
+        lock.unlock()
+        var offset = 0
+        var chunkIndex = 0
+        while offset < data.count {
+            let end = min(offset + 2048, data.count)
+            let account = String(format: "%@%@.%08d.%08d.%06d", relayPrefix, stamp, getpid(), seq, chunkIndex)
+            if !ClarusSharedKeychain.write(account, Data(data[offset..<end])) {
+                NSLog("Clarus[log] relay write failed at chunk %d of %d bytes", chunkIndex, data.count)
+                return
+            }
+            offset = end
+            chunkIndex += 1
+        }
+    }
+
+    /// Called by the app (Developer screen, viewer refresh, launch) to pull any extension
+    /// log chunks left in the shared keychain and append them to the app's log file.
+    public static func syncFromRelay() {
+        guard ClarusSharedKeychain.available else { return }
+        let items = ClarusSharedKeychain.items(prefix: relayPrefix)
+        guard !items.isEmpty else { return }
+        var combined = Data()
+        for item in items { combined.append(item.data) }
+        let text = String(decoding: combined, as: UTF8.self)
+        lock.lock()
+        defer { lock.unlock() }
+        guard let url = fileURL ?? fallbackFileURL else { return }
+        resolvedLock.lock()
+        cachedResolvedURL = url
+        resolvedLock.unlock()
+        guard append(text, to: url) else { return }
+        for item in items { ClarusSharedKeychain.remove(item.account) }
+    }
+
     private static func write(_ block: String) {
         lock.lock()
         defer { lock.unlock() }
@@ -258,6 +318,11 @@ public enum ClarusLog {
             resolvedLock.lock()
             cachedResolvedURL = url
             resolvedLock.unlock()
+            // The fallback file is in this process's own container, which the app cannot read.
+            // Relay the block through the shared keychain so the app can show it while offline.
+            if let fallback = fallbackFileURL, url.path == fallback.path {
+                publishRelay(block)
+            }
             return
         }
     }
