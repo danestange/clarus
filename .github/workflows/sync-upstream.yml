@@ -1,8 +1,9 @@
 # Daily upstream sync: fetch Mudb0y/clarus, rebase this fork's commits on top, test the engine on
-# Linux and push. On any conflict or test failure it stops before pushing and opens an issue (the
-# run goes red and GitHub emails the owner). When it succeeds, it opens an issue with the upstream
-# commits that arrived and flags any that touch files this fork also patches. The nightly workflow
-# then rebuilds and publishes everything.
+# Linux and push. On any conflict or test failure it stops before pushing (the run goes red and
+# GitHub emails the owner). When it succeeds, or when it stops, the run page's summary lists the
+# upstream commits that arrived and flags any that touch files this fork also patches. Issues are
+# off on this fork, so the summary is the report. The nightly workflow then rebuilds and publishes
+# everything.
 name: sync-upstream
 
 on:
@@ -12,7 +13,6 @@ on:
 
 permissions:
   contents: write
-  issues: write
 
 concurrency:
   group: sync-upstream
@@ -31,9 +31,12 @@ jobs:
         with:
           fetch-depth: 0
       - name: Zig
+        # Outside the checkout: sync-upstream.sh refuses to run in a dirty tree, and an untracked
+        # zig-*/ directory in the repository root would be exactly that.
         run: |
-          curl -sSfL "https://ziglang.org/download/$ZIG_VERSION/zig-x86_64-linux-$ZIG_VERSION.tar.xz" | tar -xJ
-          echo "$PWD/zig-x86_64-linux-$ZIG_VERSION" >> "$GITHUB_PATH"
+          curl -sSfL -o "$RUNNER_TEMP/zig.tar.xz" "https://ziglang.org/download/$ZIG_VERSION/zig-x86_64-linux-$ZIG_VERSION.tar.xz"
+          tar -xJ -C "$RUNNER_TEMP" -f "$RUNNER_TEMP/zig.tar.xz"
+          echo "$RUNNER_TEMP/zig-x86_64-linux-$ZIG_VERSION" >> "$GITHUB_PATH"
       - name: Anything new upstream?
         id: check
         run: |
@@ -65,14 +68,15 @@ jobs:
           git config user.name "Dane Stange"
           git config user.email "56773651+danestange@users.noreply.github.com"
           tools/dev/sync-upstream.sh --no-apps --push
-      - name: Open an issue with the new upstream commits
+      - name: Write the sync summary
         if: steps.check.outputs.new != '0' && success()
         env:
-          GH_TOKEN: ${{ github.token }}
           N: ${{ steps.check.outputs.new }}
           OVERLAP: ${{ steps.check.outputs.overlap }}
         run: |
           {
+            echo "## Upstream sync $(date -u +%F): $N new commit(s) rebased in"
+            echo
             echo "**$N new commit(s) from [Mudb0y/clarus](https://github.com/Mudb0y/clarus) were rebased in and pushed.**"
             echo
             echo "The nightly workflow rebuilds and publishes the apps automatically."
@@ -88,16 +92,15 @@ jobs:
               echo
               echo "If his version does it better, ask Pi to drop our matching commit and use his."
             fi
-          } > "$RUNNER_TEMP/issue.md"
-          gh issue create --repo "$GITHUB_REPOSITORY" \
-            --title "Upstream sync $(date -u +%F): $N new commits" --body-file "$RUNNER_TEMP/issue.md"
-      - name: Open an issue if the sync stopped
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Write the stopped-sync summary
         if: failure() && steps.check.outputs.new != '0'
         env:
-          GH_TOKEN: ${{ github.token }}
           N: ${{ steps.check.outputs.new }}
         run: |
           {
+            echo "## Upstream sync blocked $(date -u +%F): $N new commit(s) waiting"
+            echo
             echo "The sync with Mudb0y/clarus stopped before pushing anything: a conflict or a test failed."
             echo
             echo "Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
@@ -113,6 +116,4 @@ jobs:
               cat "$RUNNER_TEMP/overlap.txt"
               echo '```'
             fi
-          } > "$RUNNER_TEMP/issue.md"
-          gh issue create --repo "$GITHUB_REPOSITORY" \
-            --title "Upstream sync blocked $(date -u +%F): $N new commits" --body-file "$RUNNER_TEMP/issue.md"
+          } >> "$GITHUB_STEP_SUMMARY"
